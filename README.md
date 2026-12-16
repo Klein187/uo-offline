@@ -7,12 +7,14 @@ The point of it is the PlayerBots. The world is full of bots that fight, shop, b
 Built on [ModernUO](https://github.com/modernuo/ModernUO) and [ClassicUO](https://github.com/ClassicUO/ClassicUO). T2A era, all on localhost.
 
 <details>
-<summary><b>What's new — September to November 2026</b></summary>
+<summary><b>What's new — September to December 2026</b></summary>
 
 <br>
 
 Newest first.
 
+- **Reds stay out of the moongate guard zones.** A red on a long walk could take the moongate shortcut like anyone else. Every public gate has its own guard zone, so the red walked in and the guards killed it. The Compassion and Sacrifice shrine reds came up the road west of the Minoc gate every few minutes, and a player waiting there got their loot. Reds never take the gate shortcut now. They also stop chasing anyone who runs under the guards, and they leave a body that falls inside a guard zone.
+- **Up to 30 followers.** T2A had no follower limit. The limit of 5 is an Age of Shadows rule. Players now get 30 slots, enough for ten dragons, set again each time you log in. The higher limit also lets you claim more pets from the stables and buy more animals, and it covers summoned creatures too. Bots keep 5.
 - **House spots fill once.** A spot used to get more houses on every restart if it had room. It fills the first time the server sees it now, and restarts leave it alone.
 - **No more disconnects near house spots.** Playing as admin, you could get dropped a few seconds after logging in. The house search moved a hidden test creature over every tile it tried, staff can see hidden creatures, and the flood of updates filled the connection. It no longer moves it around.
 - **Bot houses decay.** Bot houses fall after five days without a visit, like any T2A house. Their owners come home now and then to refresh them, and one who has stayed away too long logs in and goes. A few houses are never lived in and fall on their own.

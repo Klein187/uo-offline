@@ -1,5 +1,8 @@
 I am currently working on a new way of bot navigation that I believe will vastly improve how they travel. Updates will slow down because of this as I have to manually place a lot of things.
 
+-reds no longer walk into the guards at the Minoc moongate (or any other gate) for free loot
+-reds stop chasing someone who runs under the guards
+-tamers can have up to 30 followers instead of 5, closer to T2A
 -house spots fill once when you draw them, restarts don't add houses anymore
 
 Last update:
