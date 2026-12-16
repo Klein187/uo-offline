@@ -1,11 +1,13 @@
+I hope everyone is having a Merry Christmas and Happy Holidays! I will be ramping up updates to the game after the holidays. I would like to thank Wild Imagination for the bug reports and encourage all of you to message me on reddit or use the github to report any bugs or features you would like. Thanks!
+
 I am currently working on a new way of bot navigation that I believe will vastly improve how they travel. Updates will slow down because of this as I have to manually place a lot of things.
 
--reds no longer walk into the guards at the Minoc moongate (or any other gate) for free loot
--reds stop chasing someone who runs under the guards
--tamers can have up to 30 followers instead of 5, closer to T2A
--house spots fill once when you draw them, restarts don't add houses anymore
+-red PKs no longer walk into the guards at the Minoc/Vesper moongate and give away free loot
+-red PKs won't chase you into the guards or loot bodies inside them anymore
+-tamers can have up to 30 pets now instead of 5, like T2A
 
 Last update:
+-house spots fill once when you draw them, restarts don't add houses anymore
 -fixed getting disconnected a few seconds after logging in as admin
 -bot houses decay now, the owners go home to refresh them
 -a few houses never get an owner and fall down on their own
