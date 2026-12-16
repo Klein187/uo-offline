@@ -221,6 +221,20 @@ namespace Server.CustomBots
             return region != null && !region.IsDisabled();
         }
 
+        // The same question for a spot on the ground: where a body fell.
+        // Uncached for the same reason: kill spots are anywhere, and each
+        // one would add a cache entry that is never asked about again.
+        public static bool IsUnderGuardsAt(Point3D p, Map map)
+        {
+            if (map == null || map == Map.Internal)
+            {
+                return false;
+            }
+
+            var region = Region.Find(p, map)?.GetRegion<GuardedRegion>();
+            return region != null && !region.IsDisabled();
+        }
+
         // Probe the eight compass directions a few tiles out and return the
         // first that leaves the watch. Shared by the PK patrol and the
         // Traveler's own bailout.

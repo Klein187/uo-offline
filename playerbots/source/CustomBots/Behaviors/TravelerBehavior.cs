@@ -1745,9 +1745,22 @@ namespace Server.CustomBots
             // gate, step through to the gate nearest the destination, and
             // walk the last stretch. Only taken when the two gate legs are
             // together much shorter than the direct walk.
+            //
+            // Never for a red. Every public gate stands in its own guard
+            // zone, and this was the one gate route that forgot it: the
+            // water reroute above and the rescues already keep reds off the
+            // gates, but this branch swapped in a fresh path to the gate
+            // AFTER the guard-crossing check had passed the old one. Any
+            // long walk was an 80% roll to march straight into the watch.
+            // The Compassion and Sacrifice reds' nearest gate is Minoc's, so
+            // every few minutes one came up WP 1295 into WP 1296, the
+            // dead-end waypoint inside the gate's guard square, from the
+            // west, and died there. A player waiting at the gate got the
+            // loot every time.
             if (_plannedPath != null && _plannedPath.Count > 0 &&
                 _destType != DestinationType.Moongate &&
                 _gateResumeDestination == null && _finalCoord.HasValue &&
+                !AvoidTowns && RedTerritory.MayUseMoongates(bot) &&
                 !BotPartyManager.IsInParty(bot)) // party leaders march on foot
             {
                 int walkDist = Math.Max(Math.Abs(_finalCoord.Value.X - bot.X),
@@ -3365,8 +3378,11 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
         // -------------------------------------------------------------------
         private bool TeleportJamEscape(PlayerBot bot, string reason, string kind)
         {
-            var rescue = AvoidTowns ? PickWildRescueSpot(bot) : null;
-            if (rescue == null && !AvoidTowns)
+            // A murderer on any brain is an outlaw here, not only the PK
+            // patrol that sets AvoidTowns. Same rule as the MAROONED rescue.
+            bool outlaw = AvoidTowns || !RedTerritory.MayUseMoongates(bot);
+            var rescue = outlaw ? PickWildRescueSpot(bot) : null;
+            if (rescue == null && !outlaw)
             {
                 var gates = MoongateTravel.AllMoongates();
                 rescue = gates.Count > 0 ? gates[Utility.Random(gates.Count)] : null;

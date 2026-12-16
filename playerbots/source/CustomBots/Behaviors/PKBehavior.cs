@@ -508,6 +508,12 @@ namespace Server.CustomBots
                 {
                     continue;
                 }
+                // Some mouths stand inside a town's watch (Fire's is in
+                // Serpent's Hold). Lurking one is standing under the guards.
+                if (!RedTerritory.MayGoTo(bot, d))
+                {
+                    continue;
+                }
                 // Prefer near mouths, with jitter so a crew doesn't camp
                 // the same one forever.
                 int rank = (int)bot.GetDistanceToSqrt(d.Location) +
@@ -773,6 +779,20 @@ namespace Server.CustomBots
             {
                 // Kill (or someone else's kill) — go loot the corpse.
                 BeginLoot(bot, victim);
+                return;
+            }
+
+            // The victim made it under the guards. IsValidVictim never picks
+            // a mark standing in town, but nothing stopped the chase once
+            // the mark walked in, and the red followed straight into the
+            // watch. A blue bound for a moongate steps into its guard
+            // square every few seconds, so this is where it happened most.
+            // Let this one go.
+            if (IsGuarded(victim))
+            {
+                Console.WriteLine(
+                    $"[pk] {bot.Name} breaks off — {victim.Name} got under the guards");
+                EndHunt(bot);
                 return;
             }
             if (!bot.InRange(victim.Location, SightRange + 6))
@@ -1154,6 +1174,20 @@ namespace Server.CustomBots
                 Console.WriteLine(
                     $"[pk] {bot.Name} killed {deadVictim.Name} but found no body " +
                     $"at ({_killSpot.X},{_killSpot.Y})");
+                _phase = Phase.Patrol;
+                return;
+            }
+
+            // A body that fell inside the watch stays there. A ranged kill
+            // can drop a mark a step past the guard line, and walking in
+            // after it ends the same way as chasing it in.
+            var bodyAt = _lootCorpse.GetWorldLocation();
+            if (!IsGuarded(bot) && RedTerritory.IsUnderGuardsAt(bodyAt, _lootCorpse.Map))
+            {
+                Console.WriteLine(
+                    $"[pk] {bot.Name} killed {deadVictim.Name} — the body is under " +
+                    $"the guards at ({bodyAt.X},{bodyAt.Y}), leaving it");
+                _lootCorpse = null;
                 _phase = Phase.Patrol;
                 return;
             }
