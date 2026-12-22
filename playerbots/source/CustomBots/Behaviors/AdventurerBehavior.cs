@@ -1,4 +1,4 @@
-﻿// =========================================================================
+// =========================================================================
 // AdventurerBehavior.cs — Bots that explore the wilderness/dungeons,
 // engaging monsters they encounter. Uses PathFollower (A*) for real
 // pathfinding so they navigate around obstacles, into dungeons, etc.
@@ -184,6 +184,7 @@ namespace Server.CustomBots
         // the physical escalation (sidestep, then wedge extraction).
         private Point3D _lastLoc;
         private DateTime _lastProgressAt;
+        private DateTime _lastPatrolCheck;
         private int _patrolStuckStreak;
         private static readonly TimeSpan StuckTimeout = TimeSpan.FromSeconds(10);
 
@@ -195,6 +196,38 @@ namespace Server.CustomBots
         // every 200-400ms, fast enough to catch a runner, whereas the 2s
         // decision tick is far too slow. Cleared when the bot disengages.
         private Mobile _chaseFoe;
+
+        private PursuitTrail _redTrail;
+
+        private Mobile _redCastTarget, _boltTarget;
+        private DateTime _boltDeadline, _nextBurst, _nextPoison, _nextHold;
+        private const string BurstSpell = "Server.Spells.Sixth.ExplosionSpell";
+        private const string BoltSpell = "Server.Spells.Sixth.EnergyBoltSpell";
+        private const string PoisonSpell = "Server.Spells.Third.PoisonSpell";
+        private const string HoldSpell = "Server.Spells.Fifth.ParalyzeSpell";
+
+        private static bool IsRedFoe(Mobile foe) => foe is PlayerBot red
+            ? RedTerritory.IsRed(red)
+            : foe is PlayerMobile && foe.Murderer;
+
+        // Tank mages already use SpellcasterMode. Include weapon builds
+        // with trained Magery, but leave utility-only fighters in melee.
+        private static bool RedHybrid(PlayerBot bot, Mobile foe) =>
+            IsRedFoe(foe) && IsMageHybrid(bot);
+
+        internal static bool IsMageHybrid(PlayerBot bot) =>
+            bot.Skills[SkillName.Magery].Base >= 65 &&
+            (bot.Skills[SkillName.Swords].Base >= BotSkillTemplates.TankWeaponSkillMin ||
+             bot.Skills[SkillName.Macing].Base >= BotSkillTemplates.TankWeaponSkillMin ||
+             bot.Skills[SkillName.Fencing].Base >= BotSkillTemplates.TankWeaponSkillMin ||
+             bot.Skills[SkillName.Archery].Base >= BotSkillTemplates.TankWeaponSkillMin);
+
+        private Point3D ObserveRed(Point3D from, Mobile foe, DateTime now)
+        {
+            if (!IsRedFoe(foe)) return foe.Location;
+            _redTrail ??= new PursuitTrail();
+            return _redTrail.Observe(from, foe, now);
+        }
 
         // RANGED COMBAT — the unified fast-timer foe for mage/archer bots.
         //
@@ -362,12 +395,6 @@ namespace Server.CustomBots
         // section + BotSupplies).
         private DateTime _nextSupplyThink = DateTime.MinValue;
 
-        // A self-bandage in flight finishes ~9-13s out (pre-AOS timing,
-        // dex-scaled). BandageContext.BeginHeal CANCELS a running context,
-        // so restarting on the old 2s cadence reset the timer forever and
-        // never landed a single heal. No bandage touches while this is up.
-        private DateTime _bandageBusyUntil = DateTime.MinValue;
-
         private static readonly string[] AmbientChat = { "small_talk", "lfg" };
         private static readonly string[] CombatChat  = { "combat_actions" };
 
@@ -429,6 +456,8 @@ namespace Server.CustomBots
         public override void OnAttached(PlayerBot bot)
         {
             base.OnAttached(bot);
+            _redTrail?.Reset();
+            _boltTarget = null;
             Home    = bot.Location;
             HomeMap = bot.Map;
             _lastLoc        = bot.Location;
@@ -578,7 +607,7 @@ namespace Server.CustomBots
                 bool foeKilled = foe.Deleted || !foe.Alive;
                 bool foeGone = foeKilled ||
                                foe.Map != bot.Map ||
-                               !bot.InRange(foe.Location, SightRange + 4);
+                               !bot.InRange(foe.Location, FightRange(foe) + 4);
 
                 if (foeGone)
                 {
@@ -716,7 +745,7 @@ namespace Server.CustomBots
                 // walking into the middle of them. Ranged bots don't need
                 // this — their standoff band below already widens when the
                 // room is crowded, which is the same idea done by kiting.
-                if (!RangedCombat && _targetKnot.Count > 1)
+                if (!RangedCombat && !RedHybrid(bot, target) && _targetKnot.Count > 1)
                 {
                     _pullUntil = Core.Now + PullWindow;
                     _pullFrom  = _targetKnot.Center;
@@ -735,7 +764,7 @@ namespace Server.CustomBots
                 // Route by combat style. A ranged bot (mage/archer) must
                 // NOT melee-walk to the foe's tile — hand it straight to
                 // the ranged loop so it kites/casts from the first moment.
-                if (RangedCombat)
+                if (RangedCombat || RedHybrid(bot, target))
                 {
                     RangedPosition(bot, target);
                 }
@@ -850,13 +879,36 @@ namespace Server.CustomBots
             }
 
             // -- 3. Stuck check --
-            if (bot.Location != _lastLoc)
+            // Combat and the pause after a kill can outlast the patrol
+            // timeout. Start the movement clock when there is a real leg.
+            // A bounded corridor search also needs time to find the first
+            // turn on deep floors. Keep an upper bound even during replans.
+            // A crawler cannot take patrol steps during a server pause
+            // or while combat owns movement. Limit the time charged for
+            // a gap to two normal decision beats.
+            if (this is DungeonCrawlerBehavior)
+            {
+                var now = Core.Now;
+                var previous = _lastPatrolCheck > _lastProgressAt ? _lastPatrolCheck : _lastProgressAt;
+                if (now - previous > TimeSpan.FromSeconds(4))
+                    _lastProgressAt += now - previous - TimeSpan.FromSeconds(4);
+                _lastPatrolCheck = now;
+                if (_goal.HasValue && PatrolGoalStale(bot, _goal.Value))
+                {
+                    _goal = null;
+                    _follower = null;
+                }
+            }
+            if (bot.Location != _lastLoc || this is DungeonCrawlerBehavior &&
+                (!_goal.HasValue || bot.InRange(_goal.Value, ArrivalRange)))
             {
                 _lastLoc = bot.Location;
                 _lastProgressAt = Core.Now;
                 _patrolStuckStreak = 0;
             }
-            else if (Core.Now - _lastProgressAt > StuckTimeout)
+            else if (Core.Now - _lastProgressAt > StuckTimeout &&
+                     !(this is DungeonCrawlerBehavior && _follower is ZoneFollower { SearchingCorridor: true } &&
+                       Core.Now - _lastProgressAt < TimeSpan.FromSeconds(30)))
             {
                 // Window 1: try a different patrol point (a bad goal is the
                 // common case). Window 2+: the bot hasn't taken a SINGLE
@@ -882,10 +934,16 @@ namespace Server.CustomBots
                                       $"walker {walker} connected {ZoneRegistry.ZoneConnected(bot.Location, _goal.Value)} " +
                                       $"streak {_patrolStuckStreak} {SerializableName}");
                 }
+                var beforeRecovery = bot.Location;
+                if (_goal.HasValue) OnPatrolBlocked(bot, _goal.Value);
+                if (bot.Location != beforeRecovery)
+                {
+                    _patrolStuckStreak = 0;
+                    _lastLoc = bot.Location;
+                }
                 _goal = null;
                 _follower = null;
                 _lastProgressAt = Core.Now;
-
                 if (_patrolStuckStreak >= 4)
                 {
                     _patrolStuckStreak = 0;
@@ -1018,6 +1076,8 @@ namespace Server.CustomBots
 
         // Supply the next patrol goal. Return null to use the default
         // wilderness patrol.
+        protected virtual void OnPatrolBlocked(PlayerBot bot, Point3D goal) { }
+
         protected virtual Point3D? SelectPatrolGoal(PlayerBot bot) => null;
 
         // A random standable spot inside the hunting ground, or null to use
@@ -1069,6 +1129,31 @@ namespace Server.CustomBots
         // standing idle and free to take a fight. BotGrayWatch has to know
         // the difference or it hands back the fight the bot just broke off.
         public bool IsFleeing => _fleeing && Core.Now < _fleeUntil;
+
+        // A red picked up at the edge of the screen must survive both the
+        // decision tick and the ranged movement tick. PvE sight is unchanged.
+        private int FightRange(Mobile foe) =>
+            IsRedFoe(foe) ? Math.Max(SightRange, Core.GlobalUpdateRange) : SightRange;
+
+        internal bool CanAssistBlue(PlayerBot bot) =>
+            !_fleeing && !HoldFights(bot) && !TooHurtToStart(bot);
+
+        internal bool FreeToAid(PlayerBot bot) =>
+            CanAssistBlue(bot) && !_castInProgress && _chaseFoe == null && _rangedFoe == null &&
+            (_boltTarget == null || Core.Now > _boltDeadline) && Core.Now >= _nextCastAllowed;
+
+        internal void AssistBlue(PlayerBot bot, Mobile red)
+        {
+            // Stop pulling the old pack and redirect the fast movement timer
+            // now, before the next decision tick can chase the previous foe.
+            _pullUntil = DateTime.MinValue;
+            _restingUntil = DateTime.MinValue;
+            _progressFoe = null;
+            if (!CheckRetreat(bot, red))
+            {
+                ChaseFoe(bot, red);
+            }
+        }
 
         // Patrol legs walk by default; a follower catching up to its
         // party leader overrides this to run.
@@ -1149,7 +1234,7 @@ namespace Server.CustomBots
         private void ChaseFoe(PlayerBot bot, Mobile foe)
         {
             // Ranged fighters use standoff positioning, not melee closing.
-            if (RangedCombat)
+            if (RangedCombat || RedHybrid(bot, foe))
             {
                 RangedPosition(bot, foe);
                 return;
@@ -1174,7 +1259,7 @@ namespace Server.CustomBots
             // one side and a greedy step never turns for it. No line of
             // sight means something is in the way, which is the pathfinder's
             // job, not the greedy step's.
-            if (dist <= 4 && HasLOS(bot, foe))
+            if ((dist <= 4 || (dist <= 7 && IsRedFoe(foe))) && HasLOS(bot, foe))
             {
                 _goal = null;
                 _follower = null;
@@ -1206,6 +1291,7 @@ namespace Server.CustomBots
             _chaseFoe = null;
             _goal     = null;
             _follower = null;
+            if (_rangedFoe != foe) _boltTarget = null;
             _rangedFoe = foe;
             _kiteBreakSince = DateTime.MinValue;
             EnsureStepTimer(bot, running: true);
@@ -1325,7 +1411,8 @@ namespace Server.CustomBots
             // answer is Paralyze — freeze it, kite back out, resume the
             // barrage. 5th circle (14 mana), so skilled mages only, and
             // never wasted on a foe that's already held.
-            if (magery >= 65.0 && bot.Mana >= 14 && !foe.Paralyzed &&
+            bool redFight = IsRedFoe(foe);
+            if (!redFight && magery >= 65.0 && bot.Mana >= 14 && !foe.Paralyzed &&
                 foeDist <= StandoffMin + 2 &&
                 Utility.RandomDouble() < 0.35 &&
                 TryBeginFoeCast(bot, foe, "Server.Spells.Fifth.ParalyzeSpell", 2.5, pointBlank))
@@ -1335,7 +1422,7 @@ namespace Server.CustomBots
 
             // Utility: an unpoisoned foe occasionally gets a Poison instead
             // of another damage spell — variety AND damage-over-time.
-            if (magery >= 40.0 && bot.Mana >= 9 && !foe.Poisoned &&
+            if (!redFight && magery >= 40.0 && bot.Mana >= 9 && !foe.Poisoned &&
                 Utility.RandomDouble() < 0.15 &&
                 TryBeginFoeCast(bot, foe, "Server.Spells.Third.PoisonSpell", 2.25, pointBlank))
             {
@@ -1353,6 +1440,7 @@ namespace Server.CustomBots
             int count = 0;
             for (int i = 0; i < AttackSpellBook.Length; i++)
             {
+                if (redFight && AttackSpellBook[i].type == BurstSpell) continue;
                 if (magery >= AttackSpellBook[i].minMagery &&
                     bot.Mana >= AttackSpellBook[i].mana &&
                     (held || foeDist >= AttackSpellBook[i].minGap))
@@ -1431,6 +1519,51 @@ namespace Server.CustomBots
         // Launch one foe-targeted cast and record tracking state. Returns
         // false (with nothing recorded) if the spell type can't be built
         // on this build or the engine refused the cast.
+        // The red fight uses the same real casting and self-care loop as
+        // PvE. Reserve both sixth-circle costs before starting a burst.
+        private string RedSpell(double magery, int mana, bool held, bool poisoned, DateTime now)
+        {
+            if (!held && _redTrail != null && now < _redTrail.RunningUntil && now >= _nextHold && magery >= 65 && mana >= 14)
+                return HoldSpell;
+            if (now >= _nextBurst && magery >= 80 && mana >= 40)
+                return BurstSpell;
+            if (!held && !poisoned && now >= _nextPoison && magery >= 40 && mana >= 9)
+                return PoisonSpell;
+            return null;
+        }
+
+        private bool TryRedTactics(PlayerBot bot, Mobile foe, int distance, bool haveLOS)
+        {
+            var now = Core.Now;
+            bool inReach = distance <= (Core.T2A ? 10 : 12) && haveLOS && bot.CanSee(foe);
+            if (_boltTarget != null)
+            {
+                if (_boltTarget != foe || !inReach || now > _boltDeadline || bot.Mana < 20)
+                {
+                    _boltTarget = null;
+                    return false;
+                }
+                if (Core.TickCount - bot.NextSpellTime < 0) return true;
+                _boltTarget = null;
+                _castReason = "explosion follow-up";
+                return TryBeginFoeCast(bot, foe, BoltSpell, 1.5, true);
+            }
+
+            if (!inReach || bot.Spell != null || bot.Target != null ||
+                Core.TickCount - bot.NextSpellTime < 0) return false;
+            bool held = foe.Paralyzed || foe.Frozen;
+            string spell = RedSpell(bot.Skills[SkillName.Magery].Base, bot.Mana, held, foe.Poisoned, now);
+            // A runner can clear spell range during the usual think delay.
+            // Paralyze still respects the engine recovery timer above.
+            if (spell == null || (spell != HoldSpell &&
+                (now < _nextCastAllowed || (distance <= 2 && !held)))) return false;
+            if (TrySelfCare(bot, inSwingRange: distance <= 2 && !held)) return true;
+            _castReason = spell == HoldSpell ? "runner" : spell == BurstSpell ? "burst" : "poison";
+            if (!TryBeginFoeCast(bot, foe, spell, spell == HoldSpell ? 1.0 : 2.0, false)) return false;
+            if (spell == HoldSpell) _nextHold = now + TimeSpan.FromSeconds(3);
+            return true;
+        }
+
         private bool TryBeginFoeCast(
             PlayerBot bot, Mobile foe, string spellType, double cooldownSeconds, bool pointBlank)
         {
@@ -1466,6 +1599,7 @@ namespace Server.CustomBots
             _castCooldown   = cooldownSeconds;
             _castPointBlank = pointBlank;
             _castSelfTarget = false;
+            _redCastTarget = IsRedFoe(foe) ? foe : null;
             return true;
         }
 
@@ -1765,10 +1899,7 @@ namespace Server.CustomBots
         // potions on itself when hurt. Mages heal with spells (TrySelfCare);
         // this is the non-caster equivalent.
         //
-        // Cooldown-gated via _nextCastAllowed (shared gate — a bot isn't
-        // doing two heal actions at once anyway). Item use goes through
-        // reflection so a build-specific API difference fails gracefully
-        // (no heal) rather than breaking the build.
+        // The short item cooldown is separate from the engine's active bandage.
         //
         // Priority when hurt:
         //   Poisoned  -> drink a Cure Potion (poison keeps ticking, and a
@@ -1803,16 +1934,8 @@ namespace Server.CustomBots
                 if (DrinkHealPotion(bot)) didSomething = true;
             }
 
-            // Start a bandage — the bread-and-butter heal-over-time.
-            if (hpFraction < 0.70 && Core.Now >= _bandageBusyUntil &&
-                StartBandageSelf(bot))
+            if (hpFraction < 0.70 && CombatAid.TryBandage(bot, bot))
             {
-                // Mirror the engine's pre-AOS self-heal timing (9.4s +
-                // 0.6s per 10 dex under 120) with a half-second margin, so
-                // the window covers slow low-dex bandagers and doesn't
-                // idle fast ones.
-                _bandageBusyUntil = Core.Now +
-                    TimeSpan.FromSeconds(9.9 + 0.06 * (120 - bot.Dex));
                 didSomething = true;
             }
 
@@ -1870,39 +1993,6 @@ namespace Server.CustomBots
                 }
                 catch { }
             }
-            return false;
-        }
-
-        // Begin a bandage self-heal. Returns true if a bandage was applied.
-        // ModernUO's Bandage uses a BandageContext.BeginHeal(healer,
-        // patient) static. Reflection keeps this from being a hard build
-        // dependency in case the API differs.
-        internal static bool StartBandageSelf(PlayerBot bot)
-        {
-            var bandageType = FindType("Server.Items.Bandage");
-            if (bandageType == null) return false;
-            var bandage = bot.Backpack.FindItemByType(bandageType);
-            if (bandage == null) return false;
-
-            var ctxType = FindType("Server.Items.BandageContext");
-            if (ctxType == null) return false;
-
-            try
-            {
-                var begin = ctxType.GetMethod("BeginHeal",
-                    new[] { typeof(Mobile), typeof(Mobile) });
-                if (begin != null)
-                {
-                    var ctx = begin.Invoke(null, new object[] { bot, bot });
-                    if (ctx != null)
-                    {
-                        // Consume one bandage from the stack.
-                        bandage.Consume(1);
-                        return true;
-                    }
-                }
-            }
-            catch { }
             return false;
         }
 
@@ -2616,7 +2706,7 @@ namespace Server.CustomBots
         private const int EscapeLegMax     = 20;
 
         private Point3D?     _escapeGoal;
-        private PathFollower _escapeFollower;
+        private EnginePathFollower _escapeFollower;
         private int          _escapeStalls;
         private readonly List<WaypointNode> _escapeCandidates = new();
 
@@ -2680,7 +2770,7 @@ namespace Server.CustomBots
         {
             _escapeGoal = PickEscapeGoal(bot, away);
             _escapeFollower = _escapeGoal.HasValue
-                ? new PathFollower(bot, _escapeGoal.Value)
+                ? new EnginePathFollower(bot, _escapeGoal.Value)
                 : null;
             _escapeStalls = 0;
         }
@@ -3217,9 +3307,10 @@ namespace Server.CustomBots
                 // Adjacent? Hold position and let the engine swing — but
                 // KEEP the pulse running so retreat/heal/facing stay on
                 // the fast clock while blows are being traded.
-                if (bot.InRange(f.Location, 1))
+                var aim = ObserveRed(bot.Location, f, Core.Now);
+                if (bot.InRange(f.Location, 1) || bot.InRange(aim, 1))
                 {
-                    var fd = bot.GetDirectionTo(f);
+                    var fd = bot.GetDirectionTo(aim);
                     if (bot.Direction != fd) bot.Direction = fd;
                     return;
                 }
@@ -3233,15 +3324,7 @@ namespace Server.CustomBots
                     StopStepTimer();
                     return;
                 }
-                // Step toward the foe; flow around blockers.
-                var d = bot.GetDirectionTo(f);
-                if (bot.Direction != d) bot.Direction = d;
-                if (!bot.Move(d))
-                {
-                    var left  = (Direction)(((int)d + 7) & 0x7);
-                    var right = (Direction)(((int)d + 1) & 0x7);
-                    if (!bot.Move(left)) bot.Move(right);
-                }
+                StepToward(bot, bot.GetDirectionTo(aim));
                 return;
             }
 
@@ -3254,7 +3337,7 @@ namespace Server.CustomBots
             {
                 var rf = _rangedFoe;
                 if (rf.Deleted || !rf.Alive || rf.Map != bot.Map ||
-                    !bot.InRange(rf.Location, SightRange + 6))
+                    !bot.InRange(rf.Location, FightRange(rf) + 6))
                 {
                     // Foe gone — drop out; decision tick handles disengage.
                     _rangedFoe = null;
@@ -3264,7 +3347,8 @@ namespace Server.CustomBots
                 }
 
                 int rdist = TileDist(bot, rf.Location);
-                var rface = bot.GetDirectionTo(rf);
+                var aim = ObserveRed(bot.Location, rf, Core.Now);
+                var rface = bot.GetDirectionTo(aim);
                 if (bot.Direction != rface) bot.Direction = rface;
 
                 // Low on HP? Break off and flee. Checked before any
@@ -3312,7 +3396,31 @@ namespace Server.CustomBots
                     if (cursor != null)
                     {
                         Mobile castTarget = _castSelfTarget ? (Mobile)bot : rf;
-                        try { cursor.Invoke(bot, castTarget); } catch { }
+                        int mana = bot.Mana;
+                        if (_redCastTarget != null && (_redCastTarget != rf || !IsRedFoe(rf)))
+                        {
+                            Server.Targeting.Target.Cancel(bot);
+                        }
+                        else
+                        {
+                            try { cursor.Invoke(bot, castTarget); } catch { }
+                        }
+                        // Only a successful cast spends mana. An interrupted
+                        // or rejected Explosion must not arm a follow-up.
+                        if (_redCastTarget == rf && bot.Mana < mana)
+                        {
+                            var now = Core.Now;
+                            if (spellNow is Server.Spells.Sixth.ExplosionSpell)
+                            {
+                                _nextBurst = now + TimeSpan.FromSeconds(12);
+                                _boltTarget = rf;
+                                _boltDeadline = now + TimeSpan.FromSeconds(1.5);
+                            }
+                            else if (spellNow is Server.Spells.Third.PoisonSpell)
+                                _nextPoison = now + TimeSpan.FromSeconds(12);
+                            else if (spellNow is Server.Spells.Fifth.ParalyzeSpell)
+                                _nextHold = now + TimeSpan.FromSeconds(8);
+                        }
                         // Cast resolved. Cooldown from here.
                         double cd = _castCooldown;
                         ClearCast();
@@ -3362,7 +3470,9 @@ namespace Server.CustomBots
                 // ---- No cast in progress: position, then maybe cast ----
 
                 bool haveLOS    = HasLOS(bot, rf);
-                bool castReady  = SpellcasterMode && Core.Now >= _nextCastAllowed;
+                bool caster = SpellcasterMode || RedHybrid(bot, rf);
+                if (caster && IsRedFoe(rf) && TryRedTactics(bot, rf, rdist, haveLOS)) return;
+                bool castReady = caster && Core.Now >= _nextCastAllowed;
 
                 // The band a ranged bot holds is measured against the ROOM,
                 // not just against the one thing it is shooting. Kiting a
@@ -3501,7 +3611,7 @@ namespace Server.CustomBots
                 // widened band can never invert.)
                 if (rdist > StandoffMax)
                 {
-                    StepToward(bot, rface);
+                    if (!bot.InRange(aim, StandoffMax)) StepToward(bot, rface);
                     return;
                 }
 
@@ -3579,7 +3689,9 @@ namespace Server.CustomBots
             {
                 bot.Direction = d;
             }
-            return bot.Move(d) && bot.Location != from;
+            // The step timer controls speed. The movement packet needs
+            // the running bit too, including sidesteps and retreats.
+            return bot.Move(d | Direction.Running) && bot.Location != from;
         }
 
         private static bool StepAwayFrom(PlayerBot bot, Direction toward)
@@ -3619,6 +3731,7 @@ namespace Server.CustomBots
         private void ClearCast()
         {
             _castInProgress = false;
+            _redCastTarget = null;
             _castPointBlank = false;
             _castSelfTarget = false;
         }
@@ -3852,7 +3965,7 @@ namespace Server.CustomBots
         private bool InAttackPosition(PlayerBot bot, Mobile foe)
         {
             int dist = TileDist(bot, foe.Location);
-            if (RangedCombat)
+            if (RangedCombat || RedHybrid(bot, foe))
             {
                 return dist <= StandoffMax && HasLOS(bot, foe);
             }

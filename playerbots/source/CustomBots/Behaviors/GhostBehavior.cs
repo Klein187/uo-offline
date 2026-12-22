@@ -109,7 +109,7 @@ namespace Server.CustomBots
         // anywhere; this is the same trick the crawler's pad walk uses.
         private static readonly TimeSpan StepInterval = TimeSpan.FromMilliseconds(400);
 
-        private PathFollower _follower;
+        private ILegFollower _follower;
         private Timer _stepTimer;
         private Point3D _walkGoal;
         private int _walkRange;
@@ -531,7 +531,7 @@ namespace Server.CustomBots
         // Re-targeting to the same goal is a no-op, so callers can just say
         // "keep going there" every tick.
         // -------------------------------------------------------------------
-        protected void BeginWalk(PlayerBot bot, Point3D goal, int range)
+        protected void BeginWalk(PlayerBot bot, Point3D goal, int range, bool exactPad = false)
         {
             if (_stepTimer != null && _walkGoal == goal && _walkRange == range)
             {
@@ -546,7 +546,7 @@ namespace Server.CustomBots
             _walkStalled  = false;
             _walkBestDist = Dist(bot.Location, goal);
             _walkBestAt   = Core.Now;
-            _follower     = new PathFollower(bot, goal);
+            _follower     = exactPad ? new DungeonPadFollower(bot, goal) : new EnginePathFollower(bot, goal);
             _stepTimer    = Timer.DelayCall(StepInterval, StepInterval, () => WalkStep(bot));
         }
 

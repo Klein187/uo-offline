@@ -674,7 +674,8 @@ namespace Server.CustomBots
 
         // Drawn ground the bots walk on: walk zones and painted areas on the
         // surface. Dungeon floors are not in the house business.
-        public static bool IsSurfaceNav(PaintedZone zone) => zone.IsMesh && !zone.IsDungeon;
+        // Surveyed wilderness alone is not a road to a house.
+        public static bool IsSurfaceNav(PaintedZone zone) => zone.IsMesh && !zone.IsDungeon && !zone.IsTerrain;
 
         // The nearest tile of drawn walking ground within reach, nearest ring
         // first.

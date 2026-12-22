@@ -418,7 +418,7 @@ namespace Server.CustomBots
             DestinationType.VendorSmith, DestinationType.VendorMage,
             DestinationType.VendorTailor, DestinationType.VendorCarpenter,
             DestinationType.VendorBowyer, DestinationType.VendorAlchemist,
-            DestinationType.VendorWeaponer, DestinationType.VendorProvisioner,
+            DestinationType.VendorWeaponer, DestinationType.VendorProvisioner, DestinationType.VendorTavern,
         };
 
         private static readonly HashSet<DestinationType> BankTypes = new()

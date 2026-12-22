@@ -139,6 +139,8 @@ namespace Server.CustomBots
 
             var verb = bot.HaulPending ? "hauling goods → " : "→ ";
             var leg = CurrentLegWaypoint;
+            if (_hasArrived && !_isDrifting && !_dungeonEntryWalking)
+                return $"at {DestinationName}";
             return leg == null
                 ? $"{verb}{DestinationName} · arriving"
                 : $"{verb}{DestinationName} · leg {LegProgress} via {leg}";
@@ -148,6 +150,9 @@ namespace Server.CustomBots
         // _legIndex is the current leg target.
         private List<string> _plannedPath = new();
         private int _legIndex = 0;
+        private Point3D _planOrigin;
+        private int _planMoveSequence;
+        private bool _recheckedDeparture;
 
         // Read-only exposure for the live map view (LiveMapSnapshot draws a
         // selected bot's planned route). Names are resolved to coordinates
@@ -189,6 +194,9 @@ namespace Server.CustomBots
         // The leg walker: the engine PathFollower, or a ZoneFollower when
         // this bot walks the painted mesh and the leg lies inside it.
         private ILegFollower _follower;
+        private List<string> _walkingPlan;
+        private int _walkingIndex = -1;
+        private Point3D? _lastWalkTile;
 
         // Per-bot override for zone walking. Null follows the fleet mode
         // ([zonenav off|half|on). The test rig sets true.
@@ -305,6 +313,7 @@ namespace Server.CustomBots
                 case DestinationType.VendorBowyer:
                 case DestinationType.VendorAlchemist:
                 case DestinationType.VendorWeaponer:
+                case DestinationType.VendorTavern:
                 case DestinationType.VendorProvisioner:
                     return new[] { "wtb", "small_talk" };
                 case DestinationType.Dungeon:
@@ -359,6 +368,8 @@ namespace Server.CustomBots
         private bool _dungeonEntryArmed;
         private DateTime _dungeonEntryArmedAt;
         private bool _dungeonEntryWalking;
+        private DateTime _padProgressAt;
+        private int _padBest;
         // Busy entrances queue: another bot standing ON the pad tile keeps
         // this one from stepping onto it. Extend the timeout a few times
         // while that's the case instead of abandoning the whole trip.
@@ -386,6 +397,16 @@ namespace Server.CustomBots
         // gate nearest this destination, and the far-side Traveler resumes
         // toward it. Null = the current DestinationName is the real trip.
         private string _gateResumeDestination;
+        internal bool FromPublicGate { get; set; }
+        // Bank and pier outlines can extend far beyond their approach tiles.
+        // Finish the selected arrival after a crossing, even if we clipped
+        // the edge of the area while walking past.
+        private bool GateApproach => FromPublicGate &&
+            _destType is DestinationType.Bank or DestinationType.Dock;
+        private bool OnGateRoute => FromPublicGate ||
+            (_gateResumeDestination != null &&
+             DestinationCatalog.GetByName(_gateResumeDestination) is { } resume &&
+             !resume.Type.ToString().StartsWith("Dungeon"));
 
         // Pack-animal logistics (gatherers). The stables is the beast's
         // real anchor: a miner/lumberjack heading to a shift detours to
@@ -536,8 +557,8 @@ namespace Server.CustomBots
             // Low on arrows / reagents / bandages / recall scrolls? Real
             // players stopped what they were doing and went SHOPPING —
             // the errand overrides the leisure roll, and the arrival
-            // handoff does the actual buying. Outlaws excepted (vendors
-            // sit in guard zones — a red's supplies just run dry).
+            // handoff does the actual buying. PK patrols handle their own trips
+            // to Buccaneer's Den.
             if (!AvoidTowns &&
                 BotSupplies.PickErrandDestination(bot) is string errand)
             {
@@ -727,7 +748,7 @@ namespace Server.CustomBots
             {
                 int d = Math.Max(Math.Abs(n.Location.X - bot.X),
                                  Math.Abs(n.Location.Y - bot.Y));
-                if (d <= 2)
+                if (d <= 2 && Math.Abs(n.Location.Z - bot.Z) <= 16)
                 {
                     reachable = true;
                     return n; // effectively standing on it
@@ -882,6 +903,14 @@ namespace Server.CustomBots
             if (bot.Map == null || bot.Map == Map.Internal || bot.Deleted)
             {
                 StopStepTimer();
+                return;
+            }
+
+            // A spell can hold a walker still for several retry cycles.
+            // Preserve the leg and resume its progress clock on release.
+            if (bot.Paralyzed || bot.Frozen)
+            {
+                _lastProgressAt = _frozenAnchorAt = Core.Now;
                 return;
             }
 
@@ -1168,10 +1197,8 @@ namespace Server.CustomBots
             // A bot pinned against a lightpost might jiggle around without
             // ever closing the gap.
             //
-            // After StuckTimeout (6s) without progress, escalate:
-            //   attempt 1: ForceRepath (PathFollower retries A*)
-            //   attempt 2: ForceRepath + small random nudge to break the wedge
-            //   attempt 3+: teleport to current leg's waypoint (no distance limit)
+            // Retry with a tile detour, then nudge. Only a closer tile or
+            // a completed leg clears the retry budget.
             int legDist = int.MaxValue;
             Point3D? curLegLoc = null;
             if (_plannedPath.Count > 0 && _legIndex < _plannedPath.Count)
@@ -1199,10 +1226,18 @@ namespace Server.CustomBots
                 _legAttempts = 0;
                 _legCyclesSpent = 0;  // genuine progress — reset the cycle counter too
             }
-            else if (Core.Now - _lastProgressAt > StuckTimeout)
+            else if (Core.Now >= _pauseUntil && Core.Now - _lastProgressAt > StuckTimeout)
             {
                 _legAttempts++;
                 _lastProgressAt = Core.Now;
+
+                if (_legAttempts == 1 && _follower is ZoneFollower mesh && CurrentLegWaypoint is string waypoint)
+                {
+                    int tolerance = WaypointRegistry.Graph.Get(waypoint)?.ArrivalRange ?? 0;
+                    int range = tolerance > 0 ? tolerance : LegArrivalRange;
+                    if (!mesh.TryDetour(range) && !OnGateRoute && !_dungeonEntry && !AvoidTowns)
+                        mesh.RetrySurfaceLeg(range);
+                }
 
                 if (_legAttempts >= MaxLegAttempts)
                 {
@@ -1236,6 +1271,19 @@ namespace Server.CustomBots
                         return;
                     }
 
+                    // The first anchor may be across a wall from the bot.
+                    // Once per trip let the exit flood find a walkable road
+                    // before spending two more cycles on that same anchor.
+                    if (!_recheckedDeparture && _legIndex == 0 && _plannedPath.Count > 1 &&
+                        bot.Map == Map.Felucca && bot.X < 5120 && !OnGateRoute && !AvoidTowns)
+                    {
+                        _recheckedDeparture = true;
+                        _legAttempts = 0;
+                        StopStepTimer();
+                        PlanPath(bot);
+                        return;
+                    }
+
                     // Otherwise: nudge + repath, reset counter for the
                     // next cycle.
                     Log(bot, $"STUCK x{_legAttempts} on '{(_plannedPath.Count > 0 ? _plannedPath[_legIndex] : "?")}' " +
@@ -1243,10 +1291,21 @@ namespace Server.CustomBots
                              $" [diag at {bot.Location} from '{(_legIndex > 0 && _legIndex < _plannedPath.Count ? _plannedPath[_legIndex - 1] : "-")}'" +
                              $" leg {curLegLoc} paused={Core.Now < _pauseUntil} run={Core.Now < _forceRunUntil}" +
                              $" follower={(_follower == null ? "none" : _follower.GetType().Name)}]");
-                    NudgeAway(bot);
-                    _follower?.ForceRepath();
+                    // A fresh tile route from here can still reach the
+                    // original leg. Preserve the retry budget and destination.
+                    var retryNode = CurrentLegWaypoint is string name ? WaypointRegistry.Graph.Get(name) : null;
+                    if (_follower is not ZoneFollower retry || retryNode == null ||
+                        OnGateRoute || _dungeonEntry || AvoidTowns ||
+                        !retry.RetrySurfaceLeg(retryNode.ArrivalRange > 0 ? retryNode.ArrivalRange : LegArrivalRange))
+                    {
+                        NudgeAway(bot);
+                        _follower?.ForceRepath();
+                    }
                     _legAttempts = 0;
-                    _bestDistToLeg = int.MaxValue;
+                }
+                else if (_follower is ZoneFollower { Detouring: true })
+                {
+                    // A nudge would invalidate a multi-tick search's start.
                 }
                 else if (_legAttempts == 2)
                 {
@@ -1371,12 +1430,80 @@ namespace Server.CustomBots
             var nearest = NearestReachableNode(bot, out bool reachable);
             _exitTiles = null;
             _exitNode = null;
-            if (nearest != null && !reachable && !string.IsNullOrEmpty(DestinationName))
+            // A short engine path can look reachable from the wrong floor.
+            // After an actual failed first leg, verify an exit on foot.
+            bool retryExit = _legIndex == 0 && _legCyclesSpent > 0 &&
+                bot.Map == Map.Felucca && bot.X < 5120 && !OnGateRoute && (!_dungeonEntry || _recheckedDeparture) && !AvoidTowns;
+            if (nearest != null && (!reachable || retryExit) && !string.IsNullOrEmpty(DestinationName))
             {
                 // None of the nearest waypoints can be walked to: the bot
                 // is inside somewhere whose door faces away from them. Find
                 // the way out first.
-                var way = ExitWalk.FindWayOut(bot, out var exitNode, out bool sealedIn);
+                var way = ExitWalk.FindWayOut(bot, bot.Location, out var exitNode, out bool sealedIn,
+                    out int flooded);
+                // A thin strip along a town wall can run well past the
+                // local search box. Check its full extent before committing
+                // the bot to a first leg on the opposite side of the wall.
+                bool overland = bot.Map == Map.Felucca && bot.X < 5120 && !OnGateRoute && !AvoidTowns;
+                if (way == null && !sealedIn && overland && (flooded < 7000 || retryExit))
+                    way = ExitWalk.FindWayOut(bot, bot.Location, out exitNode, out sealedIn, out _, extended: true);
+                // Some legacy spawn centers are below the terrain. Prefer
+                // restoring the same column over jumping to a distant road.
+                if (way == null && sealedIn && bot.Map == Map.Felucca && bot.X < 5120)
+                {
+                    int ground = bot.Map.GetAverageZ(bot.X, bot.Y);
+                    // A whole spawn group can share the same invalid center.
+                    // Keep each recovery on a free, connected surface nearby.
+                    int probes = 0;
+                    for (int radius = 0; ground - bot.Z >= 16 && radius <= 3 && way == null; radius++)
+                    for (int dx = -radius; dx <= radius && way == null; dx++)
+                    for (int dy = -radius; dy <= radius && way == null; dy++)
+                    {
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius || probes >= 8) continue;
+                        int x = bot.X + dx, y = bot.Y + dy;
+                        int z = bot.Map.GetAverageZ(x, y);
+                        var surface = new Point3D(x, y, z);
+                        // The painted mesh may load after spawners. Use the
+                        // same engine checks as CheckTravelerSpawn at boot.
+                        if (Math.Abs(z - ground) > 2 || !bot.Map.CanFit(x, y, z, 16, true, true) ||
+                            ZoneFollower.HasTrigger(bot.Map, surface)) continue;
+                        probes++;
+                        way = ExitWalk.FindWayOut(bot, surface, out exitNode, out _, out _);
+                        if (way != null)
+                        {
+                            StuckTelemetry.Record(bot, "surface_recovery", $"to {surface} near {exitNode.Name}");
+                            bot.MoveToWorld(surface, bot.Map);
+                            _lastLoc = surface;
+                            _lastProgressAt = Core.Now;
+                        }
+                    }
+                }
+                // Only when the entire component has no road: favor a
+                // short recovery to an open tile over a jump to the road.
+                if (way == null && sealedIn && overland && (!reachable || _legCyclesSpent >= MaxLegCycles))
+                {
+                    int probes = 0;
+                    for (int radius = 1; radius <= 8 && way == null && probes < 24; radius++)
+                    for (int dx = -radius; dx <= radius && way == null && probes < 24; dx++)
+                    for (int dy = -radius; dy <= radius && way == null && probes < 24; dy++)
+                    {
+                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
+                        int x = bot.X + dx, y = bot.Y + dy;
+                        int z = bot.Map.GetAverageZ(x, y);
+                        var landing = new Point3D(x, y, z);
+                        if (Math.Abs(z - bot.Z) > 3 || !bot.Map.CanFit(x, y, z, 16, true, true) ||
+                            ZoneRegistry.MeshZoneAt(landing) == null || ZoneFollower.HasTrigger(bot.Map, landing)) continue;
+                        probes++;
+                        var path = ExitWalk.FindWayOut(bot, landing, out var road, out _, out _);
+                        if (path == null || path.Exists(p => ZoneFollower.HasTrigger(bot.Map, p))) continue;
+                        StuckTelemetry.Record(bot, "road_recovery", $"to {landing} near {road.Name}");
+                        bot.MoveToWorld(landing, bot.Map);
+                        _lastLoc = landing;
+                        _lastProgressAt = Core.Now;
+                        way = path;
+                        exitNode = road;
+                    }
+                }
                 if (way != null)
                 {
                     nearest = exitNode;
@@ -1384,7 +1511,7 @@ namespace Server.CustomBots
                     _exitNode = exitNode.Name;
                     Log(bot, $"inside at ({bot.X},{bot.Y},{bot.Z}) — walking out to '{exitNode.Name}' ({way.Count} steps)");
                 }
-                else if (sealedIn)
+                else if (sealedIn && (!reachable || (retryExit && _legCyclesSpent >= MaxLegCycles)))
                 {
                     // No way out on foot at all: a roof, a sealed room. Only
                     // a bad landing or spawn puts anyone there.
@@ -1418,7 +1545,7 @@ namespace Server.CustomBots
             int rdx = Math.Abs(bot.X - nearest.Location.X);
             int rdy = Math.Abs(bot.Y - nearest.Location.Y);
             int rDist = Math.Max(rdx, rdy);
-            if (rDist > MaxApproachDistance)
+            if (rDist > MaxApproachDistance && _exitTiles == null)
             {
                 Log(bot, $"LOST — {rDist} tiles from nearest waypoint '{nearest.Name}'; teleporting to rescue");
                 StuckTelemetry.Record(bot, "lost_rescue",
@@ -1443,6 +1570,17 @@ namespace Server.CustomBots
             _destType = DestinationType.CityCenter;  // default for bare waypoints
 
             var destObj = DestinationCatalog.GetByName(DestinationName);
+            // A blue traveler cannot continue through the pirate gate.
+            // Decline an externally assigned cross-water trip before leaving
+            // the departure town. Use the current node for a local pause.
+            if (destObj != null && RedTerritory.ShouldAvoid(bot, destObj) &&
+                !RedTerritory.Contains(bot.Location) && !destObj.Type.ToString().StartsWith("Dungeon"))
+            {
+                Log(bot, $"No permitted crossing to '{DestinationName}' - staying local");
+                _gateResumeDestination = null;
+                DestinationName = routeTargetWaypoint = nearest.Name;
+                destObj = null;
+            }
             if (destObj != null)
             {
                 routeTargetWaypoint = destObj.NearestWaypoint;
@@ -1832,6 +1970,8 @@ namespace Server.CustomBots
             }
 
             _legIndex = 0;
+            _planOrigin = bot.Location;
+            _planMoveSequence = bot.WorldMoveSequence;
             // Fresh path, fresh best-distance tracker. NOTE: the stuck
             // cycle counter is deliberately NOT reset here; stuck recovery
             // ends every cycle in a repath that lands back in PlanPath, and
@@ -1987,6 +2127,22 @@ namespace Server.CustomBots
                 return;
             }
 
+            // A delayed recall can land after a walking plan was made
+            // at the old dungeon entrance. Re-anchor from the landing,
+            // retaining the destination rather than walking back across
+            // the mainland to reach the first waypoint of a stale plan.
+            if (_legIndex == 0 && !OnGateRoute && bot.Map == Map.Felucca &&
+                bot.X < 5120 && _planOrigin.X < 5120 && bot.WorldMoveSequence != _planMoveSequence &&
+                !bot.InRange(_planOrigin, 120) && !bot.InRange(node.Location, 120))
+            {
+                Log(bot, $"Replanning first leg after relocation from {_planOrigin} to {bot.Location}");
+                StopStepTimer();
+                _lastProgressAt = Core.Now;
+                _legAttempts = 0;
+                PlanPath(bot);
+                return;
+            }
+
             // Arrival check is against the WAYPOINT location (with per-bot
             // offset on the final leg for visual spread). The destination
             // coord is intentionally NOT used for arrival — it's
@@ -2028,7 +2184,7 @@ namespace Server.CustomBots
             if (_finalCoord.HasValue)
             {
                 var areaZone = ZoneRegistry.AreaForDestination(DestinationName, _finalCoord.Value);
-                if (areaZone != null && areaZone.Contains(bot.X, bot.Y))
+                if (!GateApproach && areaZone != null && areaZone.Contains(bot.X, bot.Y))
                 {
                     Log(bot, $"Entered '{areaZone.Name}' — arrived at '{DestinationName}'");
                     _hasArrived = true;
@@ -2075,6 +2231,26 @@ namespace Server.CustomBots
                 if (node == null) { PlanPath(bot); return; }
             }
 
+            // Decision ticks run during a leg too. Keep the search frontier,
+            // confirmed steps and blocked edges until the plan actually changes.
+            bool continuing = _walkingPlan == _plannedPath && _walkingIndex == _legIndex &&
+                              _follower is ZoneFollower { Failed: false };
+            ZoneFollower shortcut = null;
+            if (_walkingPlan != _plannedPath) _lastWalkTile = null;
+            if (!continuing && !AvoidTowns && !OnGateRoute && !_dungeonEntry &&
+                ZoneNav.WantsZones(bot, UseZones))
+            {
+                shortcut = ZoneFollower.LookAhead(bot, graph, _plannedPath, _legIndex, LegArrivalRange,
+                    out int target, _lastWalkTile);
+                if (shortcut != null)
+                {
+                    var next = graph.Get(_plannedPath[target]);
+                    Log(bot, $"Zone walk past {node.Name} to {next.Name} from {bot.Location} (skipped {target - _legIndex})");
+                    node = next;
+                    _legIndex = target;
+                }
+            }
+
             // Compute leg distance — used for both the log message and the
             // walk/run decision.
             int dx = bot.X - node.Location.X;
@@ -2085,6 +2261,13 @@ namespace Server.CustomBots
             // enough that walking would feel tedious. Short hops keep
             // walking for a more natural look.
             bool running = forceRunning || dist > RunThresholdTiles;
+            if (continuing)
+            {
+                EnsureStepTimer(bot, running);
+                return;
+            }
+            _walkingPlan = _plannedPath;
+            _walkingIndex = _legIndex;
 
             // Log when we actually start a new leg (not every tick).
             if (_lastLoggedLeg != node.Name)
@@ -2120,9 +2303,34 @@ namespace Server.CustomBots
                 node.Location.Y + (_legIndex == _plannedPath.Count - 1 ? _finalOffsetY : 0),
                 node.Location.Z
             );
+            if (shortcut == null && _legIndex > 0 && _legIndex + 1 < _plannedPath.Count &&
+                !AvoidTowns && !OnGateRoute && !_dungeonEntry && node.ArrivalRange == 0 &&
+                node.Name.StartsWith("WP ", StringComparison.Ordinal) && ZoneNav.WantsZones(bot, UseZones))
+                shortcut = ZoneFollower.TryOpenGround(bot, legTarget, LegArrivalRange, _lastWalkTile);
             _follower = _exitTiles != null && _legIndex == 0 && node.Name == _exitNode
                 ? new ExitPathFollower(bot, _exitTiles, legTarget)
-                : LegFollowers.Create(bot, legTarget, UseZones);
+                : shortcut ?? LegFollowers.Create(bot, legTarget, UseZones);
+            if (_follower is ZoneFollower walker && OnGateRoute)
+                walker.PlanLocalApproach();
+            // A short leg without a clear line can run into a dead end before
+            // steering discovers the obstacle. Plan from the junction instead.
+            if (_follower is ZoneFollower local && !OnGateRoute &&
+                !AvoidTowns && !_dungeonEntry && _legIndex > 0 && bot.X < 5120 &&
+                ZoneFollower.Ordinary(node) && LegArrivalRange >= 2)
+            {
+                if (shortcut == null) local.PlanOutdoorApproach(_lastWalkTile);
+                var onward = _legIndex + 1 < _plannedPath.Count ? graph.Get(_plannedPath[_legIndex + 1]) : null;
+                if (ZoneFollower.Ordinary(onward)) local.PreviewExit(onward.Location);
+            }
+            // Carry heading along named roads and the overland portion
+            // of an entrance trip. Leave the first leg to the normal
+            // building exit logic. Retain every target on these legs.
+            else if (_legIndex > 0 && _follower is ZoneFollower approach && !OnGateRoute && !AvoidTowns &&
+                bot.X < 5120 && legTarget.X < 5120 && node.ArrivalRange == 0 &&
+                LegArrivalRange >= 2 && (!_dungeonEntry || _legIndex + 1 < _plannedPath.Count) &&
+                ZoneRegistry.MeshZoneAt(bot.Location)?.IsWalk == true &&
+                ZoneRegistry.MeshZoneAt(legTarget)?.IsWalk == true)
+                approach.PlanOutdoorApproach(_lastWalkTile);
             EnsureStepTimer(bot, running);
         }
 
@@ -2157,6 +2365,12 @@ namespace Server.CustomBots
             // walker routes through the doorway link and the bot ends up
             // INSIDE the shop. The distance field aims at the coordinate
             // and stopped bots on the doorstep, outside the polygon.
+            if (GateApproach && ZoneNav.WantsZones(bot, UseZones) &&
+                ZoneNav.CoversBoth(bot.Map, bot.Location, _finalCoord.Value))
+            {
+                StartDrift(bot);
+                return;
+            }
             var drawn = ZoneRegistry.AreaForDestination(DestinationName, _finalCoord.Value);
             if (drawn != null && drawn.IsMesh && !drawn.Contains(bot.X, bot.Y) &&
                 ZoneNav.WantsZones(bot, UseZones) && ZoneRegistry.MeshZoneAt(bot.Location) != null)
@@ -2196,7 +2410,7 @@ namespace Server.CustomBots
             // through — arrival only fires INSIDE the area (see ZoneArrival).
             Point3D driftGoal = _finalCoord.Value;
             var areaZone = ZoneRegistry.AreaForDestination(DestinationName, _finalCoord.Value);
-            if (areaZone != null)
+            if (!GateApproach && areaZone != null)
             {
                 driftGoal = new Point3D(areaZone.CenterX, areaZone.CenterY, _finalCoord.Value.Z);
                 var portal = ZoneRegistry.NearestPortalTo(_finalCoord.Value, 20);
@@ -2209,6 +2423,8 @@ namespace Server.CustomBots
                 }
             }
             _follower = LegFollowers.Create(bot, driftGoal, UseZones);
+            if (GateApproach && _follower is ZoneFollower walker)
+                walker.PlanLocalApproach();
             EnsureStepTimer(bot, running: false);  // walk into shops, don't run
             Log(bot, $"Drifting toward destination coord ({_driftBestDist} tiles)");
         }
@@ -2224,7 +2440,7 @@ namespace Server.CustomBots
             // area, the stuck/timeout paths below still end it gracefully,
             // and arrival accepts anywhere inside.
             var az = ZoneRegistry.AreaForDestination(DestinationName, _finalCoord.Value);
-            if (az != null && az.Contains(bot.X, bot.Y))
+            if (!GateApproach && az != null && az.Contains(bot.X, bot.Y))
             {
                 int cdx = bot.X - az.CenterX, cdy = bot.Y - az.CenterY;
                 int cdist = System.Math.Max(System.Math.Abs(cdx), System.Math.Abs(cdy));
@@ -2258,7 +2474,7 @@ namespace Server.CustomBots
                 _driftBestDist = dist;
                 _driftLastProgress = Core.Now;
             }
-            else if (Core.Now - _driftLastProgress > DriftStuckTimeout)
+            else if (Core.Now - _driftLastProgress > (GateApproach ? TimeSpan.FromSeconds(8) : DriftStuckTimeout))
             {
                 EndDrift(bot, "stuck");
                 return;
@@ -2419,6 +2635,7 @@ namespace Server.CustomBots
                 || type == DestinationType.VendorBowyer
                 || type == DestinationType.VendorAlchemist
                 || type == DestinationType.VendorWeaponer
+                || type == DestinationType.VendorTavern
                 || type == DestinationType.VendorProvisioner;
         }
 
@@ -2741,17 +2958,10 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
                 }
             }
 
-            // Arrived somewhere that sells what we're short of (an errand
-            // destination, or just passing a vendor while low) — buy it,
-            // visibly. No-op when nothing is needed.
-            //
-            // A shop whose floor has been drawn as a vendor Area sells for
-            // real instead: the Shopper walks to the vendor and buys off
-            // its shelf (BotVendorPurchase). The invisible refill stays for
-            // shops nobody has drawn yet.
-            if (!BotVendorPurchase.HasDrawnVendorArea(DestinationName))
+            // The PK patrol handles its own supply stops without changing brains.
+            if (!Subordinate)
             {
-                BotSupplies.TryRestockAtArrival(bot, _destType);
+                BotSupplies.TryRestockAtArrival(bot, DestinationCatalog.GetByName(DestinationName));
             }
 
             // A dig site is a destination for two different reasons, and
@@ -2898,6 +3108,7 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
                 case DestinationType.VendorBowyer:
                 case DestinationType.VendorAlchemist:
                 case DestinationType.VendorWeaponer:
+                case DestinationType.VendorTavern:
                 case DestinationType.VendorProvisioner:
                     // The doorstep is a genuine arrival: Travelers can't
                     // open doors, so they deliver to the doorway and the
@@ -3120,9 +3331,31 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
         // game teleports the bot the instant it steps on.
         private void WalkOntoEntrance(PlayerBot bot)
         {
+            // A displaced traveler can still have an "arrived" plan.
+            // The ordinary pad timeout starts only within arm range.
+            int distance = Math.Max(Math.Abs(bot.X - _dungeonEntryTile.X),
+                Math.Abs(bot.Y - _dungeonEntryTile.Y));
+            if (!_dungeonEntryArmed && !_magicTravelPending && !_moongateTripPending)
+            {
+                if (!_dungeonEntryWalking || distance < _padBest)
+                {
+                    _padBest = distance;
+                    _padProgressAt = Core.Now;
+                }
+                if (distance > WaypointGraph.MaxLegDistance ||
+                    Core.Now - _padProgressAt > DungeonEntryTimeout)
+                {
+                    StopStepTimer();
+                    _follower = null;
+                    _hasArrived = _dungeonEntryWalking = _dungeonEntry = false;
+                    StuckTelemetry.Record(bot, "approach_replan", $"{DestinationName} ({distance} tiles)");
+                    PlanPath(bot);
+                    return;
+                }
+            }
             if (!_dungeonEntryWalking || _follower == null)
             {
-                _follower = new EnginePathFollower(bot, _dungeonEntryTile);
+                _follower = new DungeonPadFollower(bot, _dungeonEntryTile);
                 _dungeonEntryWalking = true;
             }
             EnsureStepTimer(bot, running: false);
@@ -3193,6 +3426,7 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
 
             Log(bot, $"Picking new destination: '{next}' (was '{DestinationName}')");
             DestinationName = next;
+            FromPublicGate = false;
             _hasArrived = false;
             _isDrifting = false;
             _handoffRolled = false;
@@ -3201,6 +3435,7 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
             // Fresh trip, fresh progress watchdog (the stall STREAK counter
             // deliberately survives — three dead trips in a row from the
             // same wedge is what triggers the gate rescue).
+            _recheckedDeparture = false;
             _tripBestDist = int.MaxValue;
             _tripBestAt = Core.Now;
             _gateResumeDestination = null;
@@ -3473,7 +3708,10 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
             Direction? lockedDir = null;
             foreach (var d in dirs)
             {
-                if (bot.Move(d)) { lockedDir = d; break; }
+                bot.SetDirection(d);
+                var before = bot.Location;
+                bot.Move(d);
+                if (bot.Location != before) { lockedDir = d; break; }
             }
             if (lockedDir == null)
             {
@@ -3505,7 +3743,10 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
                 foreach (var d in dirs)
                 {
                     if (d == lockedDir.Value) continue;
-                    if (bot.Move(d)) { moved = true; break; }
+                    bot.SetDirection(d);
+                    var before = bot.Location;
+                    bot.Move(d);
+                    if (bot.Location != before) { moved = true; break; }
                 }
                 if (!moved) return;
             }
@@ -3531,6 +3772,12 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
 
                 // Skip anything that isn't actually hostile.
                 if (bc.FightMode == FightMode.None) continue;
+                // Aggressor-only animals (notably pier rats) have negative
+                // karma but do not attack passers-by. Actual combatants are
+                // handled before this scan.
+                if (OnGateRoute &&
+                    bc.FightMode == FightMode.Aggressor && bc.Combatant != bot)
+                    continue;
 
                 // Karma test: real monsters are deeply negative. Wildlife
                 // and NPCs are at 0 or positive. This is the key filter
@@ -3626,7 +3873,26 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
                 }
             }
 
-            bool arrivedLeg = _follower.Follow(_running, followRange);
+            if (_isDrifting && GateApproach)
+                followRange = DriftArriveRange;
+
+            if (bot.Paralyzed || bot.Frozen) return;
+            var detourSteps = (_follower as ZoneFollower)?.DetourSteps ?? 0;
+            var stepFrom = bot.Location;
+            if (bot.TravelCapacity < 0) bot.BalanceHaul();
+            // Exhausted travelers can walk while stamina regenerates.
+            bool arrivedLeg = _follower.Follow(_running && bot.Stam > 0, followRange);
+            if (StuckTelemetry.Tracing)
+                StuckTelemetry.Trace(bot, stepFrom, _isDrifting ? "drift" : _dungeonEntryWalking ? "pad" :
+                    OnGateRoute ? "gate" : _follower is ZoneFollower zf && zf.OnMesh ? "mesh" : "engine",
+                    CurrentLegWaypoint, DestinationName);
+            if (bot.Location != stepFrom) _lastWalkTile = stepFrom;
+            // Following a detour may increase straight-line distance for several ticks.
+            if (_follower is ZoneFollower walker && walker.DetourSteps != detourSteps)
+            {
+                _lastProgressAt = Core.Now;
+                _legAttempts = 0;
+            }
 
             // Did that step carry us onto the entrance teleporter? If so the
             // game already moved us inside — convert and stop.
@@ -3642,7 +3908,12 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
                 return;
             }
 
-            if (!arrivedLeg)
+            ZoneFollower cutCorner = !arrivedLeg && !_isDrifting && !_hasArrived &&
+                _walkingPlan == _plannedPath && _walkingIndex == _legIndex &&
+                _legIndex + 1 < _plannedPath.Count && !OnGateRoute && !AvoidTowns && !_dungeonEntry &&
+                (_legIndex + 2 < _plannedPath.Count || (_finalOffsetX == 0 && _finalOffsetY == 0)) &&
+                _follower is ZoneFollower corner ? corner.TryCutCorner(_lastWalkTile, followRange) : null;
+            if (!arrivedLeg && cutCorner == null)
             {
                 // Wall-detect fast path: if Follow() didn't move the bot
                 // at all this tick (same Location as last tick), it's
@@ -3651,7 +3922,7 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
                 // step in any walkable direction. This breaks the bot out
                 // of wall-loiter quickly, well before StuckTimeout (1.2s)
                 // and the heavier nudge+repath escalation would fire.
-                if (bot.Location == _lastStepLoc)
+                if (bot.Location == _lastStepLoc && _follower is not ZoneFollower { Detouring: true })
                 {
                     _stuckStepCount++;
                     if (_stuckStepCount >= 2)
@@ -3729,6 +4000,17 @@ private bool ZoneArrival(PlayerBot bot, int fallbackRange)
             // keeps the step timer running, so there's no pause: the bot
             // rounds the waypoint and continues without stopping.
             _legAttempts = 0;
+            if (cutCorner != null)
+            {
+                // Keep the proven continuation when StartCurrentLeg refreshes
+                // arrival checks and speed. Never skip the destination itself.
+                _follower = cutCorner;
+                _walkingIndex = _legIndex;
+                var graph = WaypointRegistry.Graph;
+                if (_legIndex + 1 < _plannedPath.Count &&
+                    graph.Get(_plannedPath[_legIndex + 1]) is { } next && ZoneFollower.Ordinary(next))
+                    cutCorner.PreviewExit(next.Location);
+            }
             StartCurrentLeg(bot);
         }
     }

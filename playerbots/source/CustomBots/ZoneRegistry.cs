@@ -95,6 +95,7 @@ namespace Server.CustomBots
         public readonly List<ZoneLink> Links = new();
 
         public bool IsWalk   => string.Equals(Kind, "Walk", StringComparison.OrdinalIgnoreCase);
+        public bool IsTerrain => IsWalk && string.Equals(Tag, "terrain", StringComparison.OrdinalIgnoreCase);
         public bool IsArea   => string.Equals(Kind, "Area", StringComparison.OrdinalIgnoreCase);
         public bool IsPortal => string.Equals(Kind, "Portal", StringComparison.OrdinalIgnoreCase);
 
@@ -405,6 +406,14 @@ namespace Server.CustomBots
     public static class ZoneRegistry
     {
         private static List<PaintedZone> _zones = new();
+        // Keep registration order within each cell. Equal-area overlaps must
+        // resolve exactly as they did when scanning the full list.
+        private const int CellShift = 5;
+        private static readonly Dictionary<(int, int), List<PaintedZone>> _cells = new();
+        private static readonly List<PaintedZone> _emptyCell = new();
+
+        private static List<PaintedZone> AtTile(int x, int y) =>
+            _cells.TryGetValue((x >> CellShift, y >> CellShift), out var zones) ? zones : _emptyCell;
         private static List<ZoneLink> _links = new();
         private static bool _meshBuilt;
         private static DateTime _meshBuiltAt;
@@ -544,9 +553,22 @@ namespace Server.CustomBots
             catch (Exception ex)
             { Console.WriteLine($"[zones] destination polygons load failed: {ex.Message}"); }
 
+            _cells.Clear();
             for (int i = 0; i < fresh.Count; i++)
             {
-                fresh[i].Id = i;
+                var zone = fresh[i];
+                zone.Id = i;
+                for (int x = zone.MinX >> CellShift; x <= (zone.MaxX >> CellShift); x++)
+                {
+                    for (int y = zone.MinY >> CellShift; y <= (zone.MaxY >> CellShift); y++)
+                    {
+                        if (!_cells.TryGetValue((x, y), out var bucket))
+                        {
+                            _cells[(x, y)] = bucket = new List<PaintedZone>();
+                        }
+                        bucket.Add(zone);
+                    }
+                }
             }
 
             _zones = fresh;
@@ -600,11 +622,7 @@ namespace Server.CustomBots
                         {
                             continue;
                         }
-                        var link = BuildLink(map, a, b, null);
-                        if (link != null)
-                        {
-                            links.Add(link);
-                        }
+                        BuildLinks(map, a, b, links);
                     }
                 }
 
@@ -884,7 +902,10 @@ namespace Server.CustomBots
         // Number the separately walkable patches inside one outline with
         // the engine's step rules (climb, drop, doors open on contact).
         // Huge outlines are not flooded: they get one part, as before.
-        private const int MaxFloodTiles = 40000;
+        // The broadest authored cave (Terathan Keep) spans 59,290 tiles
+        // including its bounding box. Skipping the flood there lost ledges
+        // outside the sampled floor window in Fire, Destard and the Keep.
+        private const int MaxFloodTiles = 256 * 256;
 
         // The flood keeps one height per tile, so where it starts decides
         // the split: from the gate side of Blackthorn's bridge it took the
@@ -1039,7 +1060,8 @@ namespace Server.CustomBots
             }
             // Ground reached off a guessed floor widens the zone's height
             // range, so links to rooms on the ledge are not ruled out.
-            if (z.FloorProbed && z.ZKnown)
+            // Terrain height sampling can miss narrow ridges or gullies.
+            if ((z.FloorProbed || z.IsTerrain) && z.ZKnown)
             {
                 for (int i = 0; i < part.Length; i++)
                 {
@@ -1055,21 +1077,24 @@ namespace Server.CustomBots
             z.PartCount = Math.Max(1, count);
         }
 
-        private static ZoneLink BuildLink(Map map, PaintedZone a, PaintedZone b, PaintedZone via)
+        private static void BuildLinks(Map map, PaintedZone a, PaintedZone b, List<ZoneLink> links)
         {
             int x0 = Math.Max(a.MinX, b.MinX) - 1, x1 = Math.Min(a.MaxX, b.MaxX) + 1;
             int y0 = Math.Max(a.MinY, b.MinY) - 1, y1 = Math.Min(a.MaxY, b.MaxY) + 1;
             if (x1 < x0 || y1 < y0)
             {
-                return null;
+                return;
             }
             // The surfaces must be able to meet: a second floor and the
             // ground under it never link, however the outlines overlap.
             if (a.ZKnown && b.ZKnown && (a.ZMin > b.ZMax + 20 || b.ZMin > a.ZMax + 20))
             {
-                return null;
+                return;
             }
-            var link = new ZoneLink { A = a, B = b, Via = via };
+            // A river can cross the same boundary as a bridge. Keep a
+            // crossing for each connected pair of banks, not just one.
+            bool split = (a.IsTerrain || b.IsTerrain) && (a.PartCount > 1 || b.PartCount > 1);
+            var crossings = new Dictionary<(int, int), ZoneLink>();
             for (int x = x0; x <= x1; x++)
             {
                 for (int y = y0; y <= y1; y++)
@@ -1080,19 +1105,23 @@ namespace Server.CustomBots
                     {
                         continue;
                     }
-                    if (!Crossable(map, a, b, x, y, out _, out _, out _))
+                    if (!Crossable(map, a, b, x, y, out _, out int pa, out int pb))
                     {
                         continue;
+                    }
+                    var key = split ? (pa, pb) : (0, 0);
+                    if (!crossings.TryGetValue(key, out var link))
+                    {
+                        crossings[key] = link = new ZoneLink { A = a, B = b };
                     }
                     link.Tiles.Add((x, y));
                 }
             }
-            if (link.Tiles.Count == 0)
+            foreach (var link in crossings.Values)
             {
-                return null;
+                FinishLink(map, link);
+                links.Add(link);
             }
-            FinishLink(map, link);
-            return link;
         }
 
         // Off = an Area measures and floods the whole column, as it did
@@ -1355,13 +1384,15 @@ namespace Server.CustomBots
         {
             EnsureMesh();
             PaintedZone best = null;
-            foreach (var zone in _zones)
+            foreach (var zone in AtTile(x, y))
             {
                 if (!zone.IsMesh || !zone.Contains(x, y) || !zone.ZCompatible(z))
                 {
                     continue;
                 }
-                if (best == null || zone.Area < best.Area)
+                // Survey cells can touch the edge of a hand-painted area.
+                // The author's road, shop or dungeon always takes priority.
+                if (best == null || (best.IsTerrain != zone.IsTerrain ? best.IsTerrain : zone.Area < best.Area))
                 {
                     best = zone;
                 }
@@ -1376,7 +1407,7 @@ namespace Server.CustomBots
         {
             EnsureMesh();
             PaintedZone best = null;
-            foreach (var zone in _zones)
+            foreach (var zone in AtTile(x, y))
             {
                 if (!zone.IsDungeon || !zone.Contains(x, y) || !zone.ZCompatible(z))
                 {
@@ -1416,7 +1447,7 @@ namespace Server.CustomBots
         public static PaintedZone AreaAt(int x, int y)
         {
             PaintedZone best = null;
-            foreach (var zone in _zones)
+            foreach (var zone in AtTile(x, y))
             {
                 if (!zone.IsArea || !zone.Contains(x, y))
                 {
@@ -1474,7 +1505,7 @@ namespace Server.CustomBots
         // so a bot reloaded mid-shift has forgotten its site).
         public static PaintedZone GatherAreaAt(int x, int y)
         {
-            foreach (var z in _zones)
+            foreach (var z in AtTile(x, y))
             {
                 if (z.IsGatherSite && z.Contains(x, y))
                 {

@@ -1,4 +1,7 @@
 *.bak
+/.local-play/
+/Play UO Offline.cmd
+/Save and Stop UO Offline.cmd
 *.bak-*
 *.pre-felucca-patch
 tools/map/serve_map.log

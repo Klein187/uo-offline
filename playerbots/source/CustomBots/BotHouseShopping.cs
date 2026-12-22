@@ -143,7 +143,7 @@ namespace Server.CustomBots
                 return offers;
             }
 
-            var wanted = BotSupplies.WantedStacks(bot);
+            var wanted = BotSupplies.ShoppingList(bot);
             var heldMax = HeldWeapon(bot)?.MaxDamage ?? 0;
             var skill = WeaponSkillOf(bot);
             bool hasShield = bot.FindItemOnLayer(Layer.TwoHanded) is BaseShield;
@@ -164,7 +164,7 @@ namespace Server.CustomBots
 
                 foreach (var (type, target) in wanted)
                 {
-                    if (type.IsInstanceOfType(item) && bot.Backpack.GetAmount(type) < target)
+                    if (BotSupplies.FitsLot(bot, item, type, target))
                     {
                         offers.Add(new Offer { Item = item, Price = vi.Price });
                         break;
@@ -196,7 +196,7 @@ namespace Server.CustomBots
             int bestD = int.MaxValue;
             foreach (var (dest, house) in _shopByDest)
             {
-                if (house.Deleted || house.Map != bot.Map || house.Owner == bot)
+                if (house.Deleted || house.Map != bot.Map || house.Owner == bot || RedTerritory.IsRed(bot))
                 {
                     continue;
                 }
@@ -297,7 +297,7 @@ namespace Server.CustomBots
             int spent = 0;
 
             var targets = new Dictionary<Type, int>();
-            foreach (var (t, n) in BotSupplies.WantedStacks(bot))
+            foreach (var (t, n) in BotSupplies.ShoppingList(bot))
             {
                 targets[t] = n;
             }
@@ -310,7 +310,7 @@ namespace Server.CustomBots
                     bool stillShort = false;
                     foreach (var (t, n) in targets)
                     {
-                        if (t.IsInstanceOfType(o.Item) && bot.Backpack.GetAmount(t) < n)
+                        if (BotSupplies.FitsLot(bot, o.Item, t, n))
                         {
                             stillShort = true;
                         }

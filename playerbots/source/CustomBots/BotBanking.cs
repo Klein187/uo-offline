@@ -77,6 +77,7 @@ namespace Server.CustomBots
 
             // At the counter, first thing a player does is dump the loot.
             Settle(bot);
+            BotSupplies.VisitNearbyBank(bot);
 
             if (asked <= 0)
             {
@@ -199,7 +200,7 @@ namespace Server.CustomBots
 
             int need = amount - have;
 
-            if (!Banker.Withdraw(bot, need))
+            if (!CanBankHere(bot) || !Banker.Withdraw(bot, need))
             {
                 return false;
             }
@@ -224,6 +225,10 @@ namespace Server.CustomBots
                 return false;
             }
 
+            if (!CanBankHere(bot))
+            {
+                return false;
+            }
             var surplus = PackGold(bot) - PocketMoney;
             if (surplus < MinTransaction)
             {
@@ -274,10 +279,18 @@ namespace Server.CustomBots
             return int.TryParse(rest, out amount) && amount > 0;
         }
 
+        internal static bool CanBankHere(PlayerBot bot) =>
+            !RedTerritory.IsRed(bot) ||
+            RedTerritory.Contains(bot.Location) && !RedTerritory.IsUnderGuards(bot);
+
+        internal static bool CanUseBanker(PlayerBot bot, Banker banker) =>
+            !RedTerritory.IsRed(bot) || CanBankHere(bot) &&
+            RedTerritory.Contains(banker.Location) && !RedTerritory.IsUnderGuards(banker);
+
         private static int PackGold(Mobile m) =>
             m.Backpack?.GetAmount(typeof(Gold)) ?? 0;
 
-        private static Banker FindBanker(PlayerBot bot)
+        internal static Banker FindBanker(PlayerBot bot)
         {
             if (bot.Map == null || bot.Map == Map.Internal)
             {
@@ -286,7 +299,7 @@ namespace Server.CustomBots
 
             foreach (var m in bot.Map.GetMobilesInRange<Banker>(bot.Location, BankerRange))
             {
-                if (m.Alive && !m.Deleted)
+                if (m.Alive && !m.Deleted && CanUseBanker(bot, m))
                 {
                     return m;
                 }

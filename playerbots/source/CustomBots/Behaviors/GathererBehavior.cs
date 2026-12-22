@@ -435,7 +435,11 @@ namespace Server.CustomBots
                 return;
             }
 
-            if (!bot.Backpack.TryDropItem(bot, yield, sendFullMessage: false))
+            // Count actual stones too. Ore piles with the same item count
+            // can have different weights. Only trim the newly generated yield.
+            while (yield.Amount > 1 && yield.PileWeight > bot.TravelCapacity) yield.Amount--;
+            if (yield.PileWeight > bot.TravelCapacity ||
+                !bot.Backpack.TryDropItem(bot, yield, sendFullMessage: false))
             {
                 yield.Delete();
             }

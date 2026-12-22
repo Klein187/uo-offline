@@ -18,11 +18,12 @@ from http.server import HTTPServer, SimpleHTTPRequestHandler
 # so running this by hand out of a checkout still works with no setup.
 MAP_DIR = os.environ.get("UO_MAP_DIR") or os.path.expanduser("~/uo-map")
 SHARD_ROOT = os.environ.get("UO_SHARD_ROOT") or os.path.expanduser("~/uo-modernuo")
+SERVER_DATA = os.environ.get("UO_SERVER_DATA") or os.path.join(SHARD_ROOT, "ModernUO", "Distribution", "Data")
 
 
 def _data(rel):
     """A path under the shard's Distribution/Data, from a '/'-joined tail."""
-    return os.path.join(SHARD_ROOT, "ModernUO", "Distribution", "Data", *rel.split("/"))
+    return os.path.join(SERVER_DATA, *rel.split("/"))
 
 DEST_JSON = _data("Destinations/destinations.json")
 GEN_JSON = _data("Destinations/destinations_generated.json")
@@ -126,7 +127,7 @@ SPAWN_KINDS = {"Monster", "NPC", "Vendor", "PlayerBotFixed", "PlayerBotLifecycle
 # candidate that actually contains map0.mul (an empty allowlist silently breaks
 # waypoint placing/moving, since both snap to road tiles read from the mul).
 def _resolve_uo_dir():
-    base = os.path.join(SHARD_ROOT, "UOData", "7.0.23.1")
+    base = os.environ.get("UO_GAME_DATA") or os.path.join(SHARD_ROOT, "UOData", "7.0.23.1")
     candidates = [base, os.path.join(base, "7.0.23.1")]
     for c in candidates:
         if os.path.exists(os.path.join(c, "map0.mul")):

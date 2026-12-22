@@ -1,0 +1,426 @@
+X,Y,Z,TargetX,TargetY,TargetZ,Class,Result,SuccessfulApproaches,BotDestination
+311,786,0,5750,350,5,Teleporter,Verified,7,
+313,786,-24,5748,361,2,Teleporter,Verified,4,
+314,786,-24,5749,361,2,Teleporter,Verified,2,
+424,3283,35,5267,2757,35,Teleporter,No verified step,0,
+512,1559,0,5394,127,0,Teleporter,Verified,2,
+513,1559,0,5395,127,0,Teleporter,Verified,3,Shame L1 Entrance
+514,1559,0,5396,127,0,Teleporter,Verified,2,
+588,1637,0,6472,868,26,Teleporter,Verified,3,
+766,1645,0,6174,21,0,Teleporter,Verified,2,
+766,1646,0,6174,22,0,Teleporter,Verified,3,
+766,1647,0,6174,23,0,Teleporter,Verified,2,
+1013,1433,0,5138,2016,0,Teleporter,Verified,2,
+1013,1434,0,5138,2016,0,Teleporter,Verified,2,Orc Cave L1 Entrance
+1175,2635,0,5242,1007,0,Teleporter,Verified,2,
+1176,2635,0,5243,1007,0,Teleporter,Verified,3,Destard L1 Entrance
+1177,2635,0,5244,1007,0,Teleporter,Verified,2,
+1296,1080,0,5588,630,30,Teleporter,Verified,2,
+1296,1081,0,5588,631,30,Teleporter,Verified,3,Despise L1 Entrance
+1296,1082,0,5588,632,30,Teleporter,Verified,2,
+1361,883,0,5166,245,15,SkillTeleporter,Conditional trigger,0,
+1491,1640,24,6032,1499,31,Teleporter,Verified,3,
+1491,1642,24,6032,1501,31,Teleporter,Verified,3,
+1629,3320,0,5899,1411,43,Teleporter,Verified,5,
+1714,2996,0,6309,891,0,Teleporter,Verified,2,
+1714,2997,0,6309,892,0,Teleporter,Verified,2,
+1987,2062,-40,5826,464,0,Teleporter,Verified,2,
+1988,2062,-40,5827,464,-1,Teleporter,Verified,3,
+1989,2062,-40,5828,464,-1,Teleporter,Verified,3,
+1997,81,7,5881,242,0,Teleporter,Verified,5,Ice L1 Entrance
+2041,215,14,5824,631,5,Teleporter,Verified,2,
+2042,215,14,5825,631,5,Teleporter,Verified,3,Wrong L1 Entrance
+2043,215,14,5825,631,5,Teleporter,Verified,2,
+2384,836,0,5615,1996,0,Teleporter,Verified,2,
+2384,837,0,5615,1997,0,Teleporter,Verified,3,
+2384,838,0,5615,1998,0,Teleporter,Verified,2,
+2399,198,0,5753,436,79,Teleporter,Verified,4,
+2400,198,0,5754,436,80,Teleporter,Verified,2,
+2420,883,0,5392,1959,0,Teleporter,Verified,2,
+2421,883,0,5393,1959,0,Teleporter,Verified,3,
+2422,883,0,5394,1959,0,Teleporter,Verified,2,
+2455,858,0,5388,2027,0,Teleporter,Verified,2,
+2456,858,0,5389,2027,0,Teleporter,Verified,3,
+2457,858,0,5390,2027,0,Teleporter,Verified,2,
+2498,916,0,5455,1864,0,Teleporter,Verified,2,
+2499,916,0,5456,1864,0,Teleporter,Verified,3,Covetous L1 Entrance
+2500,916,0,5457,1864,0,Teleporter,Verified,2,
+2544,850,0,5578,1927,0,Teleporter,Verified,4,
+2545,850,0,5579,1927,0,Teleporter,Verified,6,Covetous Deep Entrance
+2546,850,0,5580,1927,0,Teleporter,Verified,4,
+2776,895,-23,5685,387,2,Teleporter,Verified,4,
+2923,3405,6,5687,1423,39,Teleporter,Verified,5,Fire L1 Entrance
+2985,2890,35,5974,2697,35,Teleporter,No verified step,0,
+4110,430,5,5187,639,0,Teleporter,Verified,2,
+4111,430,5,5188,639,0,Teleporter,Verified,3,Deceit L1 Entrance
+4112,430,5,5189,639,0,Teleporter,Verified,2,
+4545,851,30,5735,3195,10,KeywordTeleporter,Conditional trigger,0,
+4721,3813,0,5904,16,64,Teleporter,Verified,2,
+4722,3813,0,5905,16,64,Teleporter,Verified,3,Hythloth L1 Entrance
+4723,3813,0,5906,16,64,Teleporter,Verified,2,
+5126,3143,99,5849,432,1,Teleporter,Verified,5,
+5129,909,-28,5142,798,17,Teleporter,Verified,4,
+5130,909,-28,5143,798,17,Teleporter,Verified,6,
+5131,909,-28,5144,798,17,Teleporter,Verified,6,Destard lvl1 Descend to L2
+5132,909,-28,5145,798,17,Teleporter,Verified,4,
+5132,1946,0,5332,1379,0,Teleporter,Verified,4,
+5133,984,22,5152,808,-19,Teleporter,Verified,2,
+5133,985,22,5152,809,-19,Teleporter,Verified,3,
+5133,986,22,5152,810,-19,Teleporter,Verified,3,Destard lvl1b Descend to L2
+5133,987,22,5152,811,-19,Teleporter,Verified,2,
+5133,1946,0,5332,1379,0,Teleporter,Verified,6,
+5134,1946,0,5332,1379,0,Teleporter,Verified,6,Orc Cave lvl1 Descend to L2
+5135,1946,0,5332,1379,0,Teleporter,Verified,6,
+5137,649,5,5346,578,5,Teleporter,Verified,8,Deceit lvl2 Descend to L7
+5137,3664,27,6025,1344,-26,Teleporter,Verified,2,
+5137,3665,31,6025,1345,-26,Teleporter,Verified,2,
+5139,2015,0,1014,1434,0,Teleporter,Verified,6,
+5139,2016,0,1014,1434,0,Teleporter,Verified,6,Orc Cave lvl1 Exit Ascend
+5139,2017,0,1014,1434,0,Teleporter,Verified,7,
+5140,973,0,5331,707,0,Teleporter,Verified,8,Destard lvl1b Passage to Deceit
+5140,1773,0,5171,1586,0,Teleporter,Verified,8,Terathan Keep lvl2b Ascend to L1
+5142,797,22,5129,908,-23,Teleporter,Verified,2,
+5143,797,22,5130,908,-23,Teleporter,Verified,3,
+5144,797,22,5131,908,-23,Teleporter,Verified,3,Destard lvl2 Ascend to L1
+5145,797,22,5132,908,-23,Teleporter,Verified,2,
+5145,973,0,5201,1564,0,Teleporter,Verified,7,Destard lvl1b Passage to Terathan Keep
+5150,4062,38,6005,1378,0,Teleporter,Verified,2,
+5150,4063,38,6005,1380,1,Teleporter,Verified,2,
+5153,808,-25,5134,984,17,Teleporter,Verified,2,
+5153,809,-25,5134,985,17,Teleporter,Verified,3,
+5153,810,-25,5134,986,17,Teleporter,Verified,5,Destard lvl2 Descend to L1b
+5153,811,-25,5134,987,17,Teleporter,Verified,4,
+5172,1589,-2,5143,1774,0,Teleporter,Verified,2,Terathan Keep lvl1 Descend to L2b
+5186,639,0,4110,430,5,Teleporter,Verified,2,
+5187,639,0,4110,430,5,Teleporter,Verified,3,
+5188,639,0,4111,430,5,Teleporter,Verified,3,Deceit lvl1 Exit Ascend
+5189,639,0,4112,430,5,Teleporter,Verified,2,
+5191,152,0,1367,891,0,Teleporter,Verified,7,
+5200,71,17,5211,22,15,Teleporter,Verified,8,
+5203,2327,27,5876,147,25,Teleporter,Verified,1,
+5207,2322,27,5877,147,25,Teleporter,Verified,2,
+5207,2323,26,5876,147,25,Teleporter,Verified,2,
+5216,586,-13,5304,533,2,Teleporter,Verified,4,
+5217,18,15,5204,74,17,Teleporter,Verified,8,
+5217,586,-13,5305,533,2,Teleporter,Verified,6,Deceit lvl3 Descend to L5
+5218,586,-13,5306,533,2,Teleporter,Verified,7,
+5218,761,-28,5305,651,7,Teleporter,Verified,7,
+5219,761,-28,5306,651,7,Teleporter,Verified,7,Deceit lvl2 Ascend to L4
+5242,1007,0,1175,2635,0,Teleporter,Verified,2,
+5243,1007,0,1176,2635,0,Teleporter,Verified,3,Destard lvl1 Exit Ascend
+5244,1007,0,1177,2635,0,Teleporter,Verified,2,
+5265,669,0,5876,1378,0,Teleporter,Verified,8,Deceit lvl4 Passage to Fire
+5265,683,0,5606,802,60,Teleporter,Verified,8,Deceit lvl4 Passage to Despise
+5267,2757,35,424,3283,35,Teleporter,No verified step,0,
+5272,2043,4,5363,1290,4,Teleporter,Verified,4,Orc Cave lvl3 Ascend to L2
+5273,2043,4,5363,1290,4,Teleporter,Verified,4,
+5304,532,7,5216,585,-8,Teleporter,Verified,4,
+5304,676,-20,7109,1097,18,Teleporter,No verified step,0,
+5305,532,7,5217,585,-8,Teleporter,Verified,6,Deceit lvl5 Descend to L3
+5305,650,12,5218,760,-23,Teleporter,Verified,7,
+5306,532,7,5218,585,-8,Teleporter,Verified,7,
+5306,650,12,5219,760,-23,Teleporter,Verified,7,Deceit lvl4 Descend to L2
+5329,1381,10,5134,1947,0,Teleporter,Verified,2,Orc Cave lvl2 Ascend to L1
+5330,1381,10,5134,1947,0,Teleporter,Verified,3,
+5331,1381,10,5134,1947,0,Teleporter,Verified,3,
+5332,1381,10,5134,1947,0,Teleporter,Verified,3,
+5333,1381,10,5134,1947,0,Teleporter,Verified,3,
+5334,1381,10,5134,1947,0,Teleporter,Verified,2,
+5340,1599,40,5426,3122,-74,Teleporter,Verified,6,
+5341,1599,40,5426,3122,-74,Teleporter,Verified,6,Terathan Keep lvl1b Descend to L2
+5346,578,5,5137,649,5,Teleporter,Verified,7,Deceit lvl7 Ascend to L2
+5356,1540,0,5331,707,0,Teleporter,Verified,8,Terathan Keep lvl3 Passage to Deceit
+5360,1540,0,5876,1378,0,Teleporter,Verified,8,Terathan Keep lvl3 Passage to Fire
+5363,1289,4,5272,2041,4,Teleporter,Verified,4,
+5364,1289,4,5272,2041,4,Teleporter,Verified,4,Orc Cave lvl2 Descend to L3
+5386,755,-8,5408,858,47,Teleporter,Verified,4,
+5386,756,-8,5408,859,47,Teleporter,Verified,3,Despise lvl1 Descend to L1b
+5386,757,-8,5408,860,47,Teleporter,Verified,4,
+5388,2027,0,2455,858,0,Teleporter,Verified,2,Covetous lvl1b Exit Ascend
+5389,2027,0,2456,858,0,Teleporter,Verified,3,
+5390,2027,0,2457,858,0,Teleporter,Verified,2,
+5392,1959,0,2420,883,0,Teleporter,Verified,2,
+5393,1959,0,2421,883,0,Teleporter,Verified,3,Covetous lvl1e Exit Ascend
+5394,127,0,512,1559,0,Teleporter,Verified,2,
+5394,1959,0,2422,883,0,Teleporter,Verified,2,
+5395,127,0,513,1559,0,Teleporter,Verified,3,Shame lvl1 Exit Ascend
+5396,127,0,514,1559,0,Teleporter,Verified,2,
+5400,1288,0,5879,3817,0,Teleporter,No verified step,0,
+5400,1289,0,5879,3817,0,Teleporter,No verified step,0,
+5400,1290,0,5879,3818,0,Teleporter,No verified step,0,
+5403,1288,0,5881,3818,0,Teleporter,No verified step,0,
+5403,1289,0,5881,3819,0,Teleporter,No verified step,0,
+5403,1290,0,5881,3820,0,Teleporter,No verified step,0,
+5409,858,52,5387,755,-3,Teleporter,Verified,4,
+5409,859,52,5387,756,-3,Teleporter,Verified,3,Despise lvl1b Descend to L1
+5409,860,52,5387,757,-3,Teleporter,Verified,4,
+5426,3123,-80,5341,1602,0,Teleporter,Verified,2,Terathan Keep lvl2 Descend to L1b
+5443,2325,35,5814,3548,0,Teleporter,Verified,8,
+5451,1360,5,5435,1341,0,Teleporter,No verified step,0,
+5453,1360,5,5436,1341,0,Teleporter,No verified step,0,
+5455,1864,0,2498,916,0,Teleporter,Verified,2,
+5456,1864,0,2499,916,0,Teleporter,Verified,3,Covetous lvl1g Exit Ascend
+5457,1864,0,2500,916,0,Teleporter,Verified,2,
+5466,1804,12,5593,1840,-3,Teleporter,Verified,4,
+5466,1805,12,5593,1841,-3,Teleporter,Verified,6,Covetous lvl2 Descend to L4
+5466,1806,12,5593,1842,-3,Teleporter,Verified,4,
+5490,19,-25,5514,10,5,Teleporter,Verified,8,Shame lvl1 Descend to L2
+5503,3971,40,5972,2418,26,Teleporter,Verified,8,
+5504,569,46,5574,628,37,Teleporter,Verified,4,
+5504,570,46,5574,629,37,Teleporter,Verified,3,Despise lvl2b Ascend to L1c
+5504,571,46,5574,630,37,Teleporter,Verified,6,
+5506,814,60,5164,1009,0,Teleporter,Verified,8,Despise lvl1b Passage to Destard
+5506,817,60,5201,1564,0,Teleporter,Verified,8,Despise lvl1b Passage to Terathan Keep
+5507,162,5,5875,19,-5,Teleporter,Verified,8,Shame lvl4 Descend to L5
+5513,176,5,5540,187,0,Teleporter,Verified,8,Shame lvl4 Descend to L3b
+5514,10,5,5490,19,-25,Teleporter,Verified,8,Shame lvl2 Ascend to L1
+5514,147,25,5604,102,5,Teleporter,Verified,8,Shame lvl3 Ascend to L2
+5522,672,32,5573,632,22,Teleporter,Verified,1,
+5522,673,32,5573,633,22,Teleporter,Verified,2,Despise lvl1 Ascend to L1c
+5522,674,32,5573,634,22,Teleporter,Verified,2,
+5527,1340,0,5412,1396,0,Teleporter,Verified,5,Khaldun lvl1 Descend to L1
+5538,170,5,5517,176,0,Teleporter,Verified,8,Shame lvl3b Descend to L4
+5543,1355,0,5572,1307,0,Teleporter,Verified,5,Khaldun lvl1 Descend to L1 B
+5551,1805,12,5556,1825,-3,Teleporter,Verified,4,
+5552,1805,12,5557,1825,-3,Teleporter,Verified,5,Covetous lvl3 Descend to L4
+5553,1805,12,5557,1825,-3,Teleporter,Verified,2,
+5556,1826,-10,5551,1806,7,Teleporter,Verified,4,
+5557,1317,0,5396,1297,0,Teleporter,Verified,8,Khaldun lvl1 Descend to L1 C
+5557,1826,-10,5552,1806,7,Teleporter,Verified,4,Covetous lvl4 Descend to L3
+5566,1337,0,5620,1341,0,Teleporter,Verified,8,Khaldun lvl1 Descend to L1 D
+5571,1299,0,6012,3786,25,Teleporter,Verified,7,
+5572,632,17,5521,672,27,Teleporter,Verified,4,
+5572,633,17,5521,673,27,Teleporter,Verified,3,Despise lvl1c Descend to L1
+5572,634,17,5521,674,27,Teleporter,Verified,4,
+5572,1299,0,6013,3786,25,Teleporter,Verified,7,Khaldun lvl1 Descend
+5573,628,42,5503,569,51,Teleporter,Verified,2,
+5573,629,42,5503,570,51,Teleporter,Verified,3,Despise lvl1c Descend to L2b
+5573,630,42,5503,571,51,Teleporter,Verified,2,
+5578,1927,0,2544,850,0,Teleporter,Verified,2,
+5579,1927,0,2545,850,0,Teleporter,Verified,3,Covetous lvl1d Exit Ascend
+5580,1927,0,2546,850,0,Teleporter,Verified,2,
+5588,630,30,1296,1080,0,Teleporter,Verified,1,
+5588,631,30,1296,1081,0,Teleporter,Verified,2,Despise lvl1c Exit Ascend
+5588,632,30,1296,1082,0,Teleporter,Verified,1,
+5594,1840,-8,5467,1804,7,Teleporter,Verified,4,
+5594,1841,-8,5467,1805,7,Teleporter,Verified,4,Covetous lvl4 Descend to L2
+5604,102,5,5514,147,25,Teleporter,Verified,8,Shame lvl2 Descend to L3
+5615,1996,0,2384,836,0,Teleporter,Verified,2,
+5615,1997,0,2384,837,0,Teleporter,Verified,3,Covetous lvl1f Exit Ascend
+5615,1998,0,2384,838,0,Teleporter,Verified,2,
+5658,423,8,5697,3659,2,Teleporter,Verified,3,
+5670,2391,40,5753,325,10,Teleporter,Verified,3,
+5682,1437,0,5164,1009,0,Teleporter,Verified,8,Fire lvl1 Passage to Destard
+5682,1440,0,5606,802,60,Teleporter,Verified,8,Fire lvl1 Passage to Despise
+5686,385,2,2777,894,-23,Teleporter,Verified,2,
+5686,386,2,2777,894,-23,Teleporter,Verified,3,
+5686,387,2,2777,895,-23,Teleporter,Verified,2,
+5687,1424,38,2923,3406,8,Teleporter,Verified,5,Fire lvl1 Exit Ascend
+5690,569,25,5829,595,0,Teleporter,Verified,8,Wrong lvl2 Ascend to L1
+5690,1352,-26,5691,1348,0,Teleporter,Verified,8,Fire lvl2 Descend to L2
+5691,1348,0,5690,1352,-26,Teleporter,Verified,7,Fire lvl2 Descend to L2 B
+5697,3660,-5,5658,424,0,Teleporter,Verified,6,
+5698,662,0,5793,527,10,Teleporter,Verified,8,Wrong lvl2b Descend to L1b
+5701,1320,16,5786,1336,-8,Teleporter,Verified,2,Fire lvl2 Ascend to L1
+5702,1320,16,5787,1336,-8,Teleporter,Verified,3,
+5703,1320,16,5788,1336,-8,Teleporter,Verified,2,
+5705,146,-45,5705,305,7,Teleporter,Verified,7,
+5705,147,-45,5705,306,7,Teleporter,Verified,4,Ice lvl1 Descend to L2
+5705,625,0,5703,639,0,Teleporter,Verified,8,Wrong lvl2b Descend to L2b
+5706,305,12,5705,146,-45,Teleporter,Verified,4,
+5706,306,12,5705,147,-45,Teleporter,Verified,4,Ice lvl2 Ascend to L1
+5731,445,-18,6087,3676,18,Teleporter,Verified,5,
+5731,3420,14,5490,2348,20,Teleporter,Verified,8,
+5733,554,20,5829,595,0,Teleporter,Verified,3,Wrong lvl2 Ascend to L1 B
+5736,3196,10,4544,850,30,KeywordTeleporter,Conditional trigger,0,
+5748,362,2,313,786,-24,Teleporter,Verified,2,
+5749,362,0,313,786,-24,Teleporter,Verified,3,
+5750,362,3,314,786,-24,Teleporter,Verified,4,
+5753,324,21,5670,2391,40,Teleporter,Verified,1,
+5753,437,78,2400,199,0,Teleporter,Verified,1,
+5757,2907,15,5791,1415,38,Teleporter,Verified,4,
+5757,2908,14,5791,1416,38,Teleporter,Verified,3,
+5757,2909,15,5791,1417,40,Teleporter,Verified,2,
+5786,1335,-13,5701,1319,13,Teleporter,Verified,2,
+5787,1335,-13,5702,1319,13,Teleporter,Verified,3,Fire lvl1 Descend to L2
+5788,1335,-13,5703,1319,13,Teleporter,Verified,2,
+5792,1415,41,5758,2907,15,Teleporter,Verified,2,
+5792,1416,41,5758,2908,15,Teleporter,Verified,3,Fire lvl1 Descend
+5792,1417,41,5758,2909,15,Teleporter,Verified,4,
+5824,631,5,2041,215,14,Teleporter,Verified,5,
+5825,631,5,2043,215,14,Teleporter,Verified,5,Wrong lvl1 Exit Ascend
+5826,465,-1,1987,2063,-40,Teleporter,Verified,2,
+5827,465,-1,1988,2063,-40,Teleporter,Verified,3,
+5827,593,0,5690,569,25,Teleporter,Verified,8,
+5828,465,0,1989,2063,-40,Teleporter,Verified,2,
+5829,593,0,5690,569,25,Teleporter,Verified,8,Wrong lvl1 Descend to L2
+5831,323,34,5849,238,-25,Teleporter,Verified,2,
+5832,323,34,5850,238,-25,Teleporter,Verified,3,
+5833,323,33,5851,238,-25,Teleporter,Verified,3,Ice lvl2b Ascend to L1
+5834,323,33,5852,238,-25,Teleporter,Verified,3,
+5835,323,33,5853,238,-23,Teleporter,Verified,2,
+5849,239,-25,5831,324,27,Teleporter,Verified,2,
+5850,239,-25,5832,324,26,Teleporter,Verified,5,
+5850,431,2,5127,3143,97,Teleporter,Verified,2,
+5850,432,0,5127,3143,97,Teleporter,Verified,3,
+5850,433,-2,5127,3143,97,Teleporter,Verified,3,
+5850,434,-1,5127,3143,97,Teleporter,Verified,2,
+5851,239,-25,5833,324,28,Teleporter,Verified,6,Ice lvl1 Descend to L2b
+5852,239,-25,5834,324,27,Teleporter,Verified,6,
+5853,239,-23,5835,324,27,Teleporter,Verified,4,
+5867,528,15,5703,639,0,Teleporter,Verified,5,
+5867,529,15,5703,639,0,Teleporter,Verified,5,
+5868,528,15,5703,639,0,Teleporter,Verified,5,
+5868,529,15,5703,639,0,Teleporter,Verified,5,
+5870,530,15,5690,569,25,Teleporter,Verified,5,
+5870,531,15,5690,569,25,Teleporter,Verified,5,
+5871,530,15,5690,569,25,Teleporter,Verified,2,
+5871,531,15,5690,569,25,Teleporter,Verified,2,
+5874,146,27,5208,2323,31,Teleporter,Verified,7,
+5875,19,-5,5507,162,5,Teleporter,Verified,8,Shame lvl5 Descend to L4
+5875,146,27,5208,2322,32,Teleporter,Verified,6,
+5876,146,27,5208,2322,32,Teleporter,Verified,6,Ice lvl1 Descend
+5877,146,27,5208,2322,32,Teleporter,Verified,7,
+5878,3817,-2,5399,1289,0,Teleporter,Verified,2,
+5878,3818,-2,5399,1290,0,Teleporter,Verified,2,
+5882,241,0,1998,81,5,Teleporter,Verified,2,
+5882,242,0,1998,81,5,Teleporter,Verified,3,Ice lvl1 Exit Ascend
+5882,243,0,1998,81,5,Teleporter,Verified,2,
+5899,1411,43,1630,3320,0,Teleporter,Verified,4,
+5900,1411,42,1630,3320,0,Teleporter,Verified,2,Fire lvl1 Exit Ascend B
+5904,16,64,4721,3813,0,Teleporter,Verified,2,
+5905,16,64,4722,3813,0,Teleporter,Verified,3,
+5905,97,0,5977,169,0,Teleporter,Verified,8,Hythloth lvl1 Descend to L2
+5906,16,64,4723,3813,0,Teleporter,Verified,2,Hythloth lvl1 Exit Ascend
+5918,1410,-29,5961,1408,59,Teleporter,Verified,2,
+5918,1411,-29,5961,1408,59,Teleporter,Verified,3,
+5918,1412,-29,5961,1409,59,Teleporter,Verified,2,
+5919,168,22,6083,144,-20,Teleporter,Verified,2,Hythloth lvl2 Descend to L6
+5919,169,22,6083,145,-20,Teleporter,Verified,3,
+5919,170,22,6083,146,-20,Teleporter,Verified,4,
+5920,168,16,6083,144,-20,Teleporter,No verified step,0,
+5920,169,16,6083,145,-20,Teleporter,No verified step,0,
+5920,170,16,6083,146,-20,Teleporter,No verified step,0,
+5926,145,22,5970,147,22,Teleporter,Verified,7,
+5926,146,22,5970,147,22,Teleporter,Verified,6,
+5926,147,22,5970,147,22,Teleporter,Verified,6,Hythloth lvl2 Descend to L2
+5926,148,22,5970,147,22,Teleporter,Verified,6,
+5926,149,22,5970,147,22,Teleporter,Verified,6,
+5933,145,22,5970,147,22,Teleporter,Verified,7,
+5933,146,22,5970,147,22,Teleporter,Verified,6,
+5933,147,22,5970,147,22,Teleporter,Verified,7,Hythloth lvl2 Descend to L2 B
+5933,149,22,5970,147,22,Teleporter,Verified,8,
+5944,144,22,5970,147,22,Teleporter,Verified,4,
+5944,145,22,5970,147,22,Teleporter,Verified,6,
+5944,146,22,5970,147,22,Teleporter,Verified,6,Hythloth lvl2 Descend to L2 C
+5944,147,22,5970,147,22,Teleporter,Verified,6,
+5944,148,22,5970,147,22,Teleporter,Verified,7,
+5955,144,22,5970,147,22,Teleporter,Verified,4,
+5955,145,22,5970,147,22,Teleporter,Verified,6,
+5955,146,22,5970,147,22,Teleporter,Verified,7,
+5955,148,22,5970,147,22,Teleporter,Verified,7,Hythloth lvl2 Descend to L2 D
+5955,149,22,5970,147,22,Teleporter,Verified,6,
+5955,150,22,5970,147,22,Teleporter,Verified,4,
+5961,1408,59,5918,1411,-29,Teleporter,Verified,4,
+5961,1409,59,5918,1412,-29,Teleporter,Verified,2,
+5963,144,22,5970,147,22,Teleporter,Verified,4,
+5963,145,22,5970,147,22,Teleporter,Verified,6,
+5963,146,22,5970,147,22,Teleporter,Verified,6,Hythloth lvl2 Descend to L2 E
+5963,147,22,5970,147,22,Teleporter,Verified,6,
+5963,148,22,5970,147,22,Teleporter,Verified,7,
+5972,168,0,5905,100,0,Teleporter,Verified,5,Hythloth lvl2 Descend to L8
+5974,2697,35,2985,2890,35,Teleporter,No verified step,0,
+5996,2367,45,5522,3921,37,Teleporter,Verified,8,
+6005,1378,0,5151,4062,37,Teleporter,Verified,6,
+6005,1379,2,5151,4062,37,Teleporter,Verified,6,
+6005,1380,1,5151,4063,37,Teleporter,Verified,7,
+6011,3787,22,5570,1300,0,Teleporter,Verified,4,
+6012,3787,20,5571,1300,0,Teleporter,Verified,5,
+6013,3787,20,5572,1300,0,Teleporter,Verified,3,
+6014,3787,21,5573,1300,0,Teleporter,Verified,2,
+6025,1344,-26,5137,3664,27,Teleporter,Verified,3,
+6025,1345,-26,5137,3664,27,Teleporter,Verified,3,
+6025,1346,-26,5137,3665,31,Teleporter,Verified,2,
+6026,196,22,6987,805,24,Teleporter,No verified step,0,
+6026,197,25,6987,805,24,Teleporter,Verified,1,Hythloth lvl3 Descend
+6031,1499,42,1491,1640,24,Teleporter,Verified,2,
+6031,1501,42,1491,1642,24,Teleporter,Verified,2,
+6039,204,22,6050,227,44,Teleporter,Verified,8,Hythloth lvl3 Descend to L4
+6040,194,16,6059,90,24,Teleporter,Verified,5,Hythloth lvl3 Descend to L5
+6044,226,44,6041,204,22,Teleporter,Verified,8,Hythloth lvl4 Descend to L3
+6053,2407,27,5958,2345,25,Teleporter,Verified,8,
+6059,90,24,6040,194,16,Teleporter,Verified,5,Hythloth lvl5 Descend to L3
+6075,3332,4,6126,1410,15,Teleporter,Verified,3,
+6080,2340,26,6089,2400,24,Teleporter,Verified,8,
+6083,144,-20,5920,168,22,Teleporter,Verified,2,
+6083,145,-20,5920,169,22,Teleporter,Verified,3,Hythloth lvl6 Descend to L2
+6083,146,-20,5920,170,22,Teleporter,Verified,4,
+6086,3676,16,5731,446,-16,Teleporter,Verified,5,
+6107,179,0,6124,155,0,Teleporter,Verified,8,Hythloth lvl7b Descend to L7
+6115,176,0,6107,176,0,Teleporter,Verified,5,Hythloth lvl7 Descend to L7b
+6125,1411,15,6075,3332,4,Teleporter,Verified,2,
+6126,1411,15,6075,3332,4,Teleporter,Verified,3,
+6127,1411,15,6075,3332,4,Teleporter,Verified,2,
+6137,1409,2,6140,1432,4,Teleporter,Verified,2,
+6138,1409,2,6140,1432,4,Teleporter,Verified,2,
+6140,1431,4,6137,1408,2,Teleporter,Verified,2,
+6141,1431,4,6138,1408,2,Teleporter,Verified,2,
+6159,130,0,6317,63,-20,Teleporter,Verified,1,
+6161,163,-10,6321,106,-20,Teleporter,Verified,8,
+6164,73,0,6320,22,-20,Teleporter,Verified,3,
+6172,21,0,765,1645,0,Teleporter,Verified,2,
+6172,22,0,765,1646,0,Teleporter,Verified,3,
+6172,23,0,765,1647,0,Teleporter,Verified,2,
+6173,176,-10,6233,15,-10,Teleporter,Verified,2,
+6174,176,-10,6234,15,-10,Teleporter,Verified,3,
+6175,176,-10,6235,15,-10,Teleporter,Verified,3,
+6176,176,-10,6236,15,-10,Teleporter,Verified,3,
+6177,176,-10,6237,15,-10,Teleporter,Verified,3,
+6178,176,-10,6238,15,-10,Teleporter,Verified,3,
+6179,176,-10,6239,15,-10,Teleporter,Verified,3,
+6211,106,0,6355,34,-20,Teleporter,Verified,5,
+6233,14,-10,6172,174,-10,Teleporter,Verified,2,
+6234,14,-10,6173,174,-10,Teleporter,Verified,3,
+6235,14,-10,6174,174,-10,Teleporter,Verified,3,
+6236,14,-10,6175,174,-10,Teleporter,Verified,3,
+6237,14,-10,6176,174,-10,Teleporter,Verified,3,
+6238,14,-10,6177,174,-10,Teleporter,Verified,3,
+6239,14,-10,6177,174,-10,Teleporter,Verified,3,
+6240,14,-10,6178,174,-10,Teleporter,Verified,2,
+6256,97,-4,6257,95,-10,Teleporter,Verified,3,
+6260,97,-4,6260,95,-10,Teleporter,Verified,1,
+6262,95,-10,6262,99,-10,Teleporter,Verified,5,
+6263,97,-4,6262,95,-10,Teleporter,Verified,2,
+6269,97,-4,6269,95,-10,Teleporter,Verified,5,
+6273,97,-4,6272,95,-10,Teleporter,Verified,5,
+6276,40,-10,6374,124,-20,Teleporter,Verified,3,
+6310,890,0,1716,2997,0,Teleporter,Verified,2,
+6310,891,0,1716,2997,0,Teleporter,Verified,3,
+6310,892,0,1716,2997,0,Teleporter,Verified,3,
+6310,893,0,1716,2997,0,Teleporter,Verified,2,
+6316,62,-5,6160,131,0,Teleporter,Verified,2,
+6319,19,-20,6165,74,0,Teleporter,Verified,3,
+6356,32,-9,6210,105,0,Teleporter,Verified,3,
+6373,49,-20,801,1682,0,Teleporter,Verified,4,
+6374,49,-20,801,1682,0,Teleporter,Verified,6,
+6374,125,-20,6277,41,-10,Teleporter,Verified,8,
+6375,49,-20,801,1682,0,Teleporter,Verified,6,
+6376,49,-20,801,1682,0,Teleporter,Verified,6,
+6377,49,-20,801,1682,0,Teleporter,Verified,4,
+6469,97,-50,6503,88,0,Teleporter,Verified,5,
+6472,868,26,588,1637,0,Teleporter,Verified,5,
+6477,860,9,6574,889,0,Teleporter,Verified,5,
+6540,116,-15,6537,138,-20,Teleporter,Verified,4,
+6540,117,-15,6537,139,-20,Teleporter,Verified,4,
+6554,104,0,6555,116,0,Teleporter,Verified,5,
+6568,77,-10,6576,73,0,Teleporter,Verified,8,
+6577,159,13,6577,177,30,Teleporter,Verified,4,
+6578,159,12,6577,177,30,Teleporter,Verified,6,
+6579,159,7,6577,177,30,Teleporter,Verified,4,
+6582,109,0,6553,142,0,Teleporter,Verified,7,
+6588,867,0,6488,849,40,Teleporter,Verified,1,
+6589,178,25,6519,116,-20,Teleporter,Verified,8,
+6941,987,-15,5524,3353,10,Teleporter,No verified step,0,
+6972,802,28,5905,21,44,Teleporter,No verified step,0,
+7045,1090,-15,5405,2640,-5,Teleporter,No verified step,0,
+7049,709,28,2923,3406,8,Teleporter,No verified step,0,

@@ -278,7 +278,8 @@ namespace Server.CustomBots
                 else
                 {
                     _phase = Phase.ToVendor;
-                    StartWalk(bot, _vendor.Location, range: 2, useZones: null);
+                    var counter = BotVendorPurchase.CounterTile(_area, _vendor);
+                    StartWalk(bot, counter ?? _vendor.Location, range: counter.HasValue ? 1 : 2, useZones: null);
                     return;
                 }
             }
@@ -288,7 +289,7 @@ namespace Server.CustomBots
             // or a roof has standable tiles up there too, and a shopper sent
             // to the level above the Britain Smith (Z 52 over a Z 30 shop) could not
             // find its way back down when the visit ended.
-            var goal = _area.RandomStandable(bot.Map, bot.Z);
+            var goal = BrowseGoal(bot);
             if (goal.HasValue && Math.Abs(goal.Value.Z - bot.Z) <= 10 &&
                 Math.Max(Math.Abs(goal.Value.X - bot.X), Math.Abs(goal.Value.Y - bot.Y)) >= 2)
             {
@@ -301,6 +302,39 @@ namespace Server.CustomBots
             // Nowhere to go this tick: look over the goods where we stand.
             bot.Direction = (Direction)Utility.Random(8);
             _examineUntil = Core.Now + TimeSpan.FromSeconds(Utility.RandomMinMax(4, 10));
+        }
+
+        // A shop outline can contain disconnected rooms. Sample a short
+        // walk from the shopper's actual floor instead of picking a point
+        // through a wall. Keep the doorstep handoff for incoming visitors.
+        private Point3D? BrowseGoal(PlayerBot bot)
+        {
+            if (!_area.Contains(bot.X, bot.Y)) return _area.RandomStandable(bot.Map, bot.Z);
+            var point = bot.Location;
+            Point3D? result = null;
+            int heading = Utility.Random(8);
+            int length = Utility.RandomMinMax(3, 8);
+            for (int step = 0; step < length; step++)
+            {
+                bool advanced = false;
+                for (int turn = 0; turn < 8; turn++)
+                {
+                    var dir = (Direction)((heading + (turn % 2 == 0 ? -turn / 2 : (turn + 1) / 2)) & 7);
+                    int x = point.X, y = point.Y;
+                    MoveDelays.Offset(dir, ref x, ref y);
+                    if (!_area.Contains(x, y) ||
+                        !MoveDelays.CheckMovement(bot, bot.Map, point, dir, out int z) ||
+                        Math.Abs(z - bot.Z) > 10) continue;
+                    point = new Point3D(x, y, z);
+                    heading = (int)dir;
+                    advanced = true;
+                    if (Math.Max(Math.Abs(x - bot.X), Math.Abs(y - bot.Y)) >= 2 &&
+                        bot.Map.CanFit(x, y, z, 16)) result = point;
+                    break;
+                }
+                if (!advanced) break;
+            }
+            return result;
         }
 
         private void StartWalk(PlayerBot bot, Point3D goal, int range, bool? useZones)

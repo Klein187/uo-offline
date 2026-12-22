@@ -38,6 +38,9 @@ namespace Server.CustomBots
     {
         public string Name              { get; init; }
         public Point3D Location         { get; init; }
+        public bool EnsureTrainer       { get; init; }
+        // A service counter can be in a separate room from the browsing area.
+        public Point3D? Counter         { get; init; }
         public DestinationType Type     { get; init; }
         public string City              { get; init; }
         public string NearestWaypoint   { get; init; }
@@ -362,6 +365,13 @@ namespace Server.CustomBots
                     string wpName = el.TryGetProperty("NearestWaypoint", out var wpv)
                         ? wpv.GetString() : "";
 
+                    Point3D? counter = null;
+                    if (el.TryGetProperty("Counter", out var tile) &&
+                        tile.ValueKind == JsonValueKind.Array && tile.GetArrayLength() == 3 &&
+                        tile[0].TryGetInt32(out var cx) && tile[1].TryGetInt32(out var cy) &&
+                        tile[2].TryGetInt32(out var cz))
+                        counter = new Point3D(cx, cy, cz);
+
                     Point3D? arrival = null;
                     if (el.TryGetProperty("ArrivalX", out var axv) &&
                         el.TryGetProperty("ArrivalY", out var ayv))
@@ -440,6 +450,9 @@ namespace Server.CustomBots
                     {
                         Name             = name,
                         Location         = new Point3D(x, y, z),
+                        Counter          = counter,
+                        EnsureTrainer    = el.TryGetProperty("EnsureTrainer", out var trainer) &&
+                                           trainer.ValueKind == JsonValueKind.True,
                         Type             = type,
                         City             = city ?? "",
                         NearestWaypoint  = wpName ?? "",

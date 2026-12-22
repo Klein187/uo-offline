@@ -147,15 +147,16 @@ namespace Server.CustomBots
         // Mirrors TravelerBehavior's dungeon-entry approach: a fast pad
         // timer drives the bot the last tiles straight onto the exact
         // Descend/Ascend tile (range 0); the game's Teleporter carries it
-        // to the other floor. A sudden >PadJumpDistance move away from the
-        // pad in one beat is the "it fired" signal.
+        // to the other floor.
         //
         // While _transitionPending the decision tick must do nothing — any
         // combat/patrol movement would carry the bot off the pad.
         private bool _transitionPending;
         private Point3D _padTile;
         private DateTime _padStartedAt;
-        private PathFollower _padFollower;
+        private DateTime _lastPadCheck;
+        private DungeonPadFollower _padFollower;
+        private bool _startingOnPad;
         private Timer _padTimer;
         // Busy stairs queue: another bot parked ON the pad tile blocks the
         // final step. Extend the timeout a few rounds instead of writing
@@ -163,9 +164,7 @@ namespace Server.CustomBots
         private int _padWaits;
         private const int PadMaxWaits = 3;
 
-        // A single Move is at most one tile; a bigger jump in one beat can
-        // only be the teleporter firing.
-        private const int PadJumpDistance = 20;
+        private int _padStartSequence;
         // Reached the pad but never teleported (missing or inactive
         // Teleporter item) — give up rather than stand on it forever.
         private static readonly TimeSpan PadTimeout = TimeSpan.FromSeconds(20);
@@ -184,13 +183,28 @@ namespace Server.CustomBots
         private string _floorPrev2;    // floor before that
         private int _floorBounces;
 
-        // Detects a teleporter that fired while we were NOT deliberately
-        // walking onto a pad (fights and room lingers stray onto stair
-        // tiles all the time). One Move is a single tile; anything bigger
-        // in one decision tick is a teleport, so re-resolve the landing.
+        // Many ordinary running steps fit between decisions. Only a
+        // world move requires re-resolving the floor, even for short hops.
         private Point3D _lastTickLoc;
         private Map _lastTickMap;
-        private const int AccidentalJump = 20;
+        private int _lastWorldMove;
+
+        // The stuck handler has already logged this extraction. Consume
+        // only that one move, never a pending stair or an earlier jump.
+        internal void NoteLocalRecovery(PlayerBot bot, Point3D origin, int previousSequence)
+        {
+            if (_transitionPending || _lastTickMap != bot.Map ||
+                _lastWorldMove != previousSequence || bot.WorldMoveSequence != previousSequence + 1 ||
+                bot.Z != origin.Z) return;
+            // An adjacent extraction can cross the edge of a painted
+            // outline. Require the same floor for longer extractions.
+            int distance = Dist(origin, bot.Location);
+            if (distance > 10 || (distance > 1 &&
+                (ZoneRegistry.DungeonZoneAt(origin) is not { } floor ||
+                 ZoneRegistry.DungeonZoneAt(bot.Location) != floor))) return;
+            _lastWorldMove = bot.WorldMoveSequence;
+            _lastTickLoc = bot.Location;
+        }
 
         // The dungeon point currently being roamed to — remembered so
         // OnPatrolGoalReached knows whether the reached goal was a teleporter.
@@ -505,19 +519,17 @@ namespace Server.CustomBots
                 return;
             }
 
-            // Accidental teleport: a big jump since last tick with no pad
-            // walk in flight means the bot strayed onto a stair tile mid-
-            // fight or mid-linger. Resolve the landing like a deliberate
-            // transition so the scope (dungeon/level) follows the bot.
+            // A planned crossing is consumed by PadCheck above.
             var prevLoc = _lastTickLoc;
             var prevMap = _lastTickMap;
+            var relocated = _lastWorldMove != bot.WorldMoveSequence;
+            _lastWorldMove = bot.WorldMoveSequence;
             _lastTickLoc = bot.Location;
             _lastTickMap = bot.Map;
-            if (prevMap == bot.Map && prevMap != null &&
-                Dist(prevLoc, bot.Location) > AccidentalJump)
+            if (prevMap != null && relocated)
             {
                 Console.WriteLine(
-                    $"[DungeonCrawler] {bot.Name}: strayed onto a teleporter " +
+                    $"[DungeonCrawler] {bot.Name}: unplanned world move " +
                     $"({prevLoc} -> {bot.Location}) — resolving landing");
                 ResolveLanding(bot);
                 return;
@@ -683,6 +695,146 @@ namespace Server.CustomBots
         // Null → base falls back to local wandering (e.g. a floor with no
         // points authored), so the bot is never frozen.
         // -------------------------------------------------------------------
+        // Small isolated patches can be inside a perfectly valid floor
+        // outline. Only move a stalled crawler if the entire patch was
+        // examined and has neither an exit nor a usable transition.
+        private static HashSet<Point3D> Explore(PlayerBot bot, Point3D start, int limit, out bool pad)
+        {
+            pad = false;
+            var seen = new HashSet<Point3D> { start };
+            var pending = new Queue<Point3D>();
+            pending.Enqueue(start);
+            while (pending.Count > 0 && seen.Count < limit)
+            {
+                var here = pending.Dequeue();
+                if (ZoneFollower.HasTrigger(bot.Map, here))
+                {
+                    pad = true;
+                    continue;
+                }
+                for (int i = 0; i < 8; i++)
+                {
+                    int x = here.X, y = here.Y;
+                    var dir = (Direction)i;
+                    Server.Movement.Movement.Offset(dir, ref x, ref y);
+                    if (!Server.Movement.Movement.CheckMovement(bot, bot.Map, here, dir, out int z))
+                    {
+                        if (!Walkable.ClosedDoorAt(bot.Map, x, y, here.Z)) continue;
+                        z = here.Z;
+                    }
+                    var next = new Point3D(x, y, z);
+                    if (seen.Add(next)) pending.Enqueue(next);
+                }
+            }
+            return seen;
+        }
+
+        internal static bool RecoverPocket(PlayerBot bot)
+        {
+            if (bot.Map != Map.Felucca || bot.X < 5120 || !bot.Alive || bot.Frozen || bot.Paralyzed ||
+                bot.Combatant != null || ZoneRegistry.DungeonZoneAt(bot.Location) is not { } floor) return false;
+
+            var patch = Explore(bot, bot.Location, 25, out bool pad);
+            if (pad || patch.Count >= 25) return false;
+            int probes = 0;
+            for (int r = 1; r <= 6; r++)
+            for (int dx = -r; dx <= r; dx++)
+            for (int dy = -r; dy <= r; dy++)
+            {
+                if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue;
+                var p = new Point3D(bot.X + dx, bot.Y + dy, bot.Z);
+                if (patch.Contains(p) || ZoneRegistry.DungeonZoneAt(p) != floor ||
+                    !bot.Map.CanSpawnMobile(p.X, p.Y, p.Z) || ZoneFollower.HasTrigger(bot.Map, p)) continue;
+                if (++probes > 32) return false;
+                var open = Explore(bot, p, 96, out _);
+                if (open.Count < 96) continue;
+                StuckTelemetry.Record(bot, "pocket_recovery", $"{floor.Name} · {patch.Count} tiles to {p}");
+                bot.MoveToWorld(p, bot.Map);
+                return true;
+            }
+            return false;
+        }
+
+        // The base watchdog drops its follower. Drop our cached room
+        // route as well or the next patrol tick submits the same blocked hop.
+        protected override void OnPatrolBlocked(PlayerBot bot, Point3D goal)
+        {
+            if (!_lingering && RecoverPocket(bot))
+            {
+                _lastTickLoc = bot.Location;
+                _lastWorldMove = bot.WorldMoveSequence;
+                _hardStuckAnchor = bot.Location;
+                _hardStuckAnchorAt = Core.Now;
+                _route = null;
+                _targetPoint = null;
+                return;
+            }
+            // On a crowded landing several crawlers can all have the
+            // same first step. Take a reversible step off the queue before
+            // replanning, without walking over a neighbouring stair.
+            if (!_lingering && !_transitionPending && bot.Alive && !bot.Frozen &&
+                !bot.Paralyzed && bot.Combatant == null && bot.Map == Map.Felucca &&
+                bot.X >= 5120 && !ZoneFollower.HasTrigger(bot.Map, bot.Location))
+            {
+                foreach (var other in bot.GetMobilesInRange(1))
+                {
+                    if (other == bot || !other.Alive || Math.Abs(other.Z - bot.Z) > 8) continue;
+                    new DungeonPadFollower(bot, bot.Location).TryReversibleStep();
+                    break;
+                }
+            }
+
+            // The base patrol has dropped its follower. A blocked stair
+            // hop must not keep resubmitting the same cached route either.
+            if (_lingering || _targetPoint == null || _transitionPending) return;
+            if (_route != null && (_routeIndex >= _route.Count || _route[_routeIndex] != goal)) return;
+            if (ExitMode)
+            {
+                _route = null;
+                _targetPoint = null;
+                return;
+            }
+            _tooHot[_targetPoint.Name] = Core.Now + TooHotFor;
+            _visited.Add(_targetPoint.Name);
+            _route = null;
+            _targetPoint = null;
+        }
+
+        // A random offset from a room marker can be on the wrong side of
+        // a wall, on a trigger, or above the floor. Choose among tiles the
+        // server can reach from the bot, including after combat drift.
+        private Point3D RoomStep(PlayerBot bot)
+        {
+            var room = ZoneRegistry.AreaAt(_lingerAnchor.X, _lingerAnchor.Y);
+            var loot = FindLootableCorpse(bot, LootSteerRange);
+            int distance = Dist(bot.Location, _lingerAnchor);
+            int choices = 0;
+            var chosen = bot.Location;
+            var nearest = distance;
+            foreach (var p in Explore(bot, bot.Location, 128, out _))
+            {
+                if (Dist(bot.Location, p) <= ArrivalRange ||
+                    ZoneFollower.HasTrigger(bot.Map, p) || !bot.Map.CanSpawnMobile(p.X, p.Y, p.Z))
+                    continue;
+                if (loot != null && Dist(loot.Location, p) <= 1 && Math.Abs(loot.Z - p.Z) <= 5)
+                    return p;
+
+                var d = Dist(p, _lingerAnchor);
+                bool inside = room is { IsDungeonRoom: true }
+                    ? room.Contains(p.X, p.Y) : d <= LingerShuffleRadius;
+                if (inside)
+                {
+                    if (Utility.Random(++choices) == 0) chosen = p;
+                }
+                else if (choices == 0 && d < nearest && distance > LingerShuffleRadius)
+                {
+                    nearest = d;
+                    chosen = p;
+                }
+            }
+            return chosen;
+        }
+
         protected override Point3D? SelectPatrolGoal(PlayerBot bot)
         {
             // -- 1. Room linger --
@@ -690,27 +842,7 @@ namespace Server.CustomBots
             {
                 if (Camper || Core.Now < _lingerUntil)
                 {
-                    // Bodies first: steer the shuffle at the nearest corpse
-                    // we haven't picked over (Tick loots it once adjacent).
-                    var corpse = FindLootableCorpse(bot, LootSteerRange);
-                    if (corpse != null)
-                    {
-                        return corpse.Location;
-                    }
-                    // A drawn room: shuffle anywhere on its floor.
-                    var roomArea = ZoneRegistry.AreaAt(_lingerAnchor.X, _lingerAnchor.Y);
-                    if (roomArea is { IsDungeonRoom: true })
-                    {
-                        var spot = roomArea.RandomStandable(bot.Map, bot.Z);
-                        if (spot.HasValue)
-                        {
-                            return spot.Value;
-                        }
-                    }
-                    return new Point3D(
-                        _lingerAnchor.X + Utility.RandomMinMax(-LingerShuffleRadius, LingerShuffleRadius),
-                        _lingerAnchor.Y + Utility.RandomMinMax(-LingerShuffleRadius, LingerShuffleRadius),
-                        _lingerAnchor.Z);
+                    return RoomStep(bot);
                 }
                 _lingering = false; // cleared the room — move on
             }
@@ -745,7 +877,7 @@ namespace Server.CustomBots
 
             // Not back into the room it just ran out of. A few re-rolls
             // are enough; a floor with one room is a floor with one room.
-            for (int tries = 0; tries < 3 && p != null && IsTooHot(p.Name); tries++)
+            for (int tries = 0; tries < 3 && !ExitMode && p != null && IsTooHot(p.Name); tries++)
             {
                 p = DungeonRegistry.RollPoint(
                     DungeonName, Level, bot.SkillTier, ExitMode, bot.Location, _visited);
@@ -783,7 +915,7 @@ namespace Server.CustomBots
 
             // No graph coverage here — head straight at it and let A* /
             // stuck-recovery cope (the old behavior, kept as fallback).
-            return p.Location;
+            return p.Type == DestinationType.DungeonRoom ? p.ArrivalPoint ?? p.Location : p.Location;
         }
 
         // -------------------------------------------------------------------
@@ -796,11 +928,18 @@ namespace Server.CustomBots
         // -------------------------------------------------------------------
         private string _earlyArrivalLogged;
 
+        // Combat and looting can temporarily replace the movement goal.
+        // Rejoin the current hop before reporting a room or starting the
+        // pad timer. Reaching a combat position does not finish a patrol leg.
+        protected override bool PatrolGoalStale(PlayerBot bot, Point3D goal) =>
+            !_lingering && !_transitionPending && _route != null &&
+            _routeIndex < _route.Count && _route[_routeIndex] != goal;
+
         // Heading for a room drawn as an Area: stepping inside the outline
         // is arrival, the same rule the Traveler uses for a drawn shop.
         protected override bool PatrolGoalReachedEarly(PlayerBot bot, Point3D goal)
         {
-            if (_targetPoint == null || _route == null || _routeIndex != _route.Count - 1 ||
+            if (_roomPassage != null || _targetPoint == null || _route == null || _routeIndex != _route.Count - 1 ||
                 _targetPoint.Type != DestinationType.DungeonRoom)
             {
                 return false;
@@ -825,6 +964,11 @@ namespace Server.CustomBots
 
         protected override bool OnPatrolGoalReached(PlayerBot bot)
         {
+            if (_route != null && _routeIndex < _route.Count &&
+                Dist(bot.Location, _route[_routeIndex]) > ArrivalRange &&
+                !PatrolGoalReachedEarly(bot, _route[_routeIndex]))
+                return false;
+
             if (_route != null && _routeIndex < _route.Count - 1)
             {
                 _routeIndex++;
@@ -844,9 +988,17 @@ namespace Server.CustomBots
             if (p == null) return false;
             _targetPoint = null;
 
+            if (p.Type == DestinationType.DungeonRoom && _roomPassage != null)
+            {
+                _roomAfterPad = p;
+                BeginPadWalk(bot, _roomPassage.Location);
+                return true;
+            }
+
             if (p.Type == DestinationType.DungeonDescend ||
                 p.Type == DestinationType.DungeonAscend)
             {
+                if (DungeonRegistry.BelowKeepRoof(bot.Location, p.Location)) return false;
                 BeginPadWalk(bot, p.Location);
                 return true;
             }
@@ -861,7 +1013,7 @@ namespace Server.CustomBots
 
             _visited.Add(p.Name);
             _lingering = true;
-            _lingerAnchor = p.Location;
+            _lingerAnchor = p.Type == DestinationType.DungeonRoom ? p.ArrivalPoint ?? p.Location : p.Location;
             _lingerUntil = Core.Now +
                 TimeSpan.FromSeconds(Utility.RandomMinMax(LingerMinSeconds, LingerMaxSeconds));
 
@@ -905,11 +1057,67 @@ namespace Server.CustomBots
         // False when the graph doesn't cover both ends (unauthored floor,
         // bot far off the graph, or disconnected components).
         // -------------------------------------------------------------------
+        // Only bridge two distinct floor outlines via an authored stair
+        // with a live trigger and a matching landing. Never infer a walk
+        // through the rock from XY proximity, or chain automatic transfers.
+        private BotDestination _roomPassage;
+        private BotDestination _roomAfterPad;
+
+        internal static BotDestination RoomPassage(PlayerBot bot, Point3D goal)
+        {
+            if (bot.Map != Map.Felucca || bot.X < 5120 || goal.X < 5120 ||
+                ZoneRegistry.DungeonZoneAt(bot.Location) is not { } from ||
+                ZoneRegistry.DungeonZoneAt(goal) is not { } to || from == to) return null;
+
+            foreach (var stair in DestinationCatalog.All)
+            {
+                if (stair.Type is not (DestinationType.DungeonAscend or DestinationType.DungeonDescend) ||
+                    stair.Target is not Point3D landing || Dist(bot.Location, stair.Location) > 160 ||
+                    ZoneRegistry.DungeonZoneAt(stair.Location) != from ||
+                    ZoneRegistry.DungeonZoneAt(landing) != to) continue;
+                foreach (var pad in bot.Map.GetItemsInRange<Teleporter>(stair.Location, 0))
+                    if (pad.Active && pad.Location == stair.Location && (pad.MapDest == null || pad.MapDest == bot.Map) &&
+                        Dist(pad.PointDest, landing) <= 2 && Math.Abs(pad.PointDest.Z - landing.Z) <= 5)
+                        return stair;
+            }
+            return null;
+        }
+
         private bool PlanRoute(PlayerBot bot, BotDestination target)
         {
             _route = null;
             _routeIndex = 0;
+            _roomPassage = null;
             if (target == null) return false;
+            var goal = target.Type == DestinationType.DungeonRoom
+                ? target.ArrivalPoint ?? target.Location : target.Location;
+            if (!ExitMode && target.Type == DestinationType.DungeonRoom)
+            {
+                var surface = DungeonRegistry.RoomSurface(bot.Map, goal);
+                // Keep the original range check centered on the authored XY.
+                if (surface.X == goal.X && surface.Y == goal.Y) goal = surface;
+                _roomPassage = RoomPassage(bot, surface);
+                if (_roomPassage != null)
+                {
+                    // On a small landing the painted ledge may end before
+                    // the pad. Let the exact stair walker handle the last
+                    // few tiles, including the narrow approach.
+                    _route = new List<Point3D> { Dist(bot.Location, _roomPassage.Location) <= 6
+                        ? bot.Location : _roomPassage.Location };
+                    return true;
+                }
+            }
+
+            // A verified surface on this drawn floor can be reached by
+            // corridor search even if a legacy graph anchor is at Z zero.
+            if ((target.Type == DestinationType.DungeonRoom ||
+                 target.Type == DestinationType.DungeonDescend || target.Type == DestinationType.DungeonAscend) &&
+                ((ZoneRegistry.DungeonZoneAt(bot.Location) is { } here && ZoneRegistry.DungeonZoneAt(goal) == here) ||
+                 (target.Dungeon == DungeonName && ZoneFollower.NeedsFloorApproach(bot, goal))))
+            {
+                _route = new List<Point3D> { goal };
+                return true;
+            }
 
             // Drawn dungeon floor with no waypoints under it: the zone
             // walker routes the whole way through the links, one hop.
@@ -918,27 +1126,27 @@ namespace Server.CustomBots
             // the zone walker gives up; each hop walks the zones anyway.
             bool onDrawnFloor = ZoneRegistry.DungeonZoneAt(bot.Location) != null;
             bool zoneRoute = onDrawnFloor &&
-                             ZoneRegistry.ZoneConnected(bot.Location, target.Location);
+                             ZoneRegistry.ZoneConnected(bot.Location, goal);
 
             var graph = WaypointRegistry.Graph;
             var start = graph?.NodeCount > 0 ? graph.FindNearestNode(bot.Location) : null;
-            var end   = graph?.NodeCount > 0 ? graph.FindNearestNode(target.Location) : null;
+            var end   = graph?.NodeCount > 0 ? graph.FindNearestNode(goal) : null;
             bool graphCovers = start != null && end != null &&
                                Dist(bot.Location, start.Location) <= RouteDriftMax &&
-                               Dist(target.Location, end.Location) <= RouteDriftMax;
+                               Dist(goal, end.Location) <= RouteDriftMax;
             // On a drawn floor a waypoint through the rock is not a way in:
             // the anchors must be reachable on the mesh too.
             if (graphCovers && onDrawnFloor &&
                 (!ZoneRegistry.ZoneConnected(bot.Location, start.Location) ||
-                 !ZoneRegistry.ZoneConnected(target.Location, end.Location)))
+                 !ZoneRegistry.ZoneConnected(goal, end.Location)))
             {
                 graphCovers = false;
             }
             // A short zone route beats hops; a long one keeps the hops so the
             // engine fallback still has legs it can path.
-            if (zoneRoute && (!graphCovers || Dist(bot.Location, target.Location) <= 60))
+            if (zoneRoute && (!graphCovers || Dist(bot.Location, goal) <= 60))
             {
-                _route = new List<Point3D> { target.Location };
+                _route = new List<Point3D> { goal };
                 _routeIndex = 0;
                 return true;
             }
@@ -948,7 +1156,7 @@ namespace Server.CustomBots
             {
                 if (zoneRoute)
                 {
-                    _route = new List<Point3D> { target.Location };
+                    _route = new List<Point3D> { goal };
                     _routeIndex = 0;
                     return true;
                 }
@@ -964,7 +1172,7 @@ namespace Server.CustomBots
                     route.Add(node.Location);
                 }
             }
-            route.Add(target.Location);
+            route.Add(goal);
 
             _route = route;
             _routeIndex = 0;
@@ -1000,10 +1208,12 @@ namespace Server.CustomBots
             _transitionPending = true;
             HaltMovement();
 
+            _padStartSequence = bot.WorldMoveSequence;
             _padTile      = pad;
-            _padStartedAt = Core.Now;
+            _lastPadCheck = _padStartedAt = Core.Now;
             _padWaits     = 0;
-            _padFollower  = new PathFollower(bot, pad);
+            _padFollower  = new DungeonPadFollower(bot, pad);
+            _startingOnPad = bot.Location == pad;
 
             StopPadTimer();
             _padTimer = Timer.DelayCall(PadStepInterval, PadStepInterval, () => PadStep(bot));
@@ -1022,7 +1232,13 @@ namespace Server.CustomBots
 
             if (PadCheck(bot)) return;
 
-            _padFollower ??= new PathFollower(bot, _padTile);
+            _padFollower ??= new DungeonPadFollower(bot, _padTile);
+            if (_startingOnPad && bot.Location == _padTile)
+            {
+                if (_padFollower.TryLeaveLanding()) _startingOnPad = false;
+                return;
+            }
+            _startingOnPad = false;
             _padFollower.Follow(false, 0);
 
             // The teleporter fires DURING the move (OnMoveOver) — check
@@ -1070,14 +1286,21 @@ namespace Server.CustomBots
         // it handled the bot (landed or gave up).
         private bool PadCheck(PlayerBot bot)
         {
-            int dist = (int)bot.GetDistanceToSqrt(_padTile);
-
-            // Far from the pad in a single beat → the teleporter fired.
-            if (dist > PadJumpDistance)
+            // A relocation while approaching the stair requires landing
+            // resolution, even on a short hop or a change of elevation.
+            if (bot.WorldMoveSequence != _padStartSequence)
             {
                 ResolveLanding(bot);
                 return true;
             }
+
+            // During world load the timer queue can stop for longer than
+            // the entire approach window. Count at most two missed beats
+            // per check so the bot still gets a chance to move.
+            var elapsed = Core.Now - _lastPadCheck;
+            _lastPadCheck = Core.Now;
+            var allowance = PadStepInterval + PadStepInterval;
+            if (elapsed > allowance) _padStartedAt += elapsed - allowance;
 
             // On/near the pad but nothing happened — missing or inactive
             // Teleporter item. Resume the crawl rather than loiter forever.
@@ -1120,12 +1343,39 @@ namespace Server.CustomBots
             StopPadTimer();
             _padFollower = null;
 
+            var pendingRoom = _roomAfterPad;
+            var expected = _roomPassage?.Target;
+            _roomAfterPad = _roomPassage = null;
             // The jump is handled here. Without this the next tick still
             // compared against where the bot stood before the stair walk,
             // called a deliberate transition a stray, and resolved the
             // same landing twice.
             _lastTickLoc = bot.Location;
             _lastTickMap = bot.Map;
+            _lastWorldMove = bot.WorldMoveSequence;
+
+            // If an explicit crossing still takes us out to an isolated
+            // entrance, walk back via its actual return stair
+            // before a surface traveler can rescue to an unrelated road.
+            if (_transitionPending && bot.Map == Map.Felucca &&
+                DungeonRegistry.IsRemoteExit(bot.Location))
+            {
+                Point3D? back = null;
+                foreach (var stair in bot.Map.GetItemsInRange<Teleporter>(bot.Location, 2))
+                {
+                    if (!stair.Active || stair.MapDest != bot.Map ||
+                        Dist(stair.PointDest, _padTile) > 2 ||
+                        Math.Abs(stair.PointDest.Z - _padTile.Z) > 8 ||
+                        Math.Abs(stair.Z - bot.Z) > 8) continue;
+                    if (!back.HasValue || Dist(bot.Location, stair.Location) < Dist(bot.Location, back.Value))
+                        back = stair.Location;
+                }
+                if (back.HasValue)
+                {
+                    BeginPadWalk(bot, back.Value);
+                    return;
+                }
+            }
 
             // Same-floor first: levels sit side by side on the map, so the
             // 2D-nearest point can be through a wall on another floor.
@@ -1165,6 +1415,16 @@ namespace Server.CustomBots
                     $"[DungeonCrawler] {bot.Name}: now on L{Level} of {DungeonName}" +
                     (bounce ? $" (bounce {_floorBounces})" : ""));
 
+                if (!ExitMode && pendingRoom != null && expected is Point3D landing &&
+                    bot.Map == Map.Felucca && Dist(bot.Location, landing) <= 2 &&
+                    Math.Abs(bot.Z - landing.Z) <= 5)
+                {
+                    _targetPoint = pendingRoom;
+                    var marker = pendingRoom.ArrivalPoint ?? pendingRoom.Location;
+                    var surface = DungeonRegistry.RoomSurface(bot.Map, marker);
+                    _route = new List<Point3D> { Dist(surface, marker) == 0 ? surface : marker };
+                    _routeIndex = 0;
+                }
                 if (ExitMode && _floorBounces >= 2)
                 {
                     Console.WriteLine(
@@ -1314,6 +1574,7 @@ namespace Server.CustomBots
         // never teleported the bot.
         private void AbortTransition()
         {
+            _roomAfterPad = _roomPassage = null;
             StopPadTimer();
             _padFollower = null;
             _transitionPending = false;

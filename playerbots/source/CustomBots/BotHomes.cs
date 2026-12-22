@@ -1214,6 +1214,12 @@ namespace Server.CustomBots
                     move.Add(item);
                     continue;
                 }
+                // Combat equipment and casting backups belong to the personal
+                // bank routine. Do not put them in the vendor's stock chest.
+                if (item is BaseWeapon or BaseArmor && BotGear.Combatant(bot))
+                {
+                    continue;
+                }
                 // Loot only. Supplies (reagents, bandages, arrows) stay in the
                 // pack: a mage that left its regs at home could not cast.
                 if (item is BaseWeapon or BaseArmor or BaseJewel or BaseClothing ||

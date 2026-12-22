@@ -140,6 +140,8 @@ namespace Server.CustomBots
             public string t { get; set; }     // creature type name
             public string n { get; set; }     // name (bots only, keeps file small)
             public string s { get; set; }     // bot status line ("what am I doing")
+            public int? serial { get; set; }
+            public bool? navigating { get; set; }
             public int? hp { get; set; }       // bot HP percent (0-100)
             public bool? red { get; set; }     // bot is a murderer (Kills >= 5)
             public List<int> r { get; set; }   // traveling bot route, flat [x0,y0,x1,y1,...]
@@ -238,6 +240,7 @@ namespace Server.CustomBots
                     c = bot.Class.ToString(),
                     fx = bot.LifecycleExempt,
                     n = bot.Name,
+                    serial = (int)bot.Serial.Value,
                     hp = bot.HitsMax > 0 ? (int)(bot.Hits * 100L / bot.HitsMax) : null,
                     red = bot.Kills >= 5 ? true : null
                 };
@@ -248,6 +251,8 @@ namespace Server.CustomBots
                 try
                 {
                     ent.s = bot.Behavior?.GetStatusLine(bot);
+                    if (bot.Behavior is TravelerBehavior or DungeonCrawlerBehavior)
+                        ent.navigating = bot.Behavior.NavGoal(bot).HasValue;
                 }
                 catch
                 {

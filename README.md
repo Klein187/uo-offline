@@ -452,22 +452,13 @@ The map background PNG is generated. If it's missing, rebuild it from your UO cl
 
 <br>
 
-**Cities — the mainland is done.** All eight mainland cities have their road networks, destination clusters, arrival points, and painted areas live:
+**Walk zones.** Bots can cross forests and open ground away from waypoints. The [terrain survey](docs/WALK-ZONES.md) fills gaps around the original drawings, which take priority wherever the layers overlap. The map also includes streets, shops and docks in 17 towns, including Wind, Ocllo, Delucia and Papua. Some islands still need arrival points, and some shops need their doors and vendor positions checked in game.
 
-| Done | In progress / planned |
-|---|---|
-| Britain | Magincia (markers only) |
-| Trinsic | Nujel'm (markers only) |
-| Vesper | Buccaneer's Den (town built, no painted area yet) |
-| Minoc | Occlo |
-| Yew | |
-| Moonglow | |
-| Skara Brae | |
-| Jhelom | |
+**Shrines.** Chaos, Spirituality, Compassion, Sacrifice, Justice and Honor have overland trails. Valor and Humility get their pilgrims by Recall. Honesty's island still needs a route.
 
-The island cities still need their own waypoint pockets and arrival handling. Six virtue shrines are live as walkable pilgrimage destinations (Chaos, Spirituality, Compassion, Sacrifice, Justice, Honor), each with a server-verified overland trail. Valor and Humility sit on gateless isles and get their pilgrims by Recall. Honesty's island hasn't been authored yet.
+**Dungeons.** The server now checks the heights of ramps and ledges across the large floors in Destard, Fire and Terathan Keep. Some dungeon transitions still need work, particularly in Wrong, Fire, Hythloth and Orc Cave.
 
-**Dungeons.** Still being worked on. Crawlers walk a drawn floor in every dungeon and change levels in Despise, Orc Cave, Wrong, Destard, Shame and Deceit. Covetous's deep levels are only reached through its recall entrance, and Hythloth's first level still needs its waypoints redone.
+For map authors, see [how to survey and test walk zones](docs/WALK-ZONES.md).
 
 </details>
 

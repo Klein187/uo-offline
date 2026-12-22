@@ -125,18 +125,9 @@ namespace Server.CustomBots
                 $"{open} not an enclosed floor";
         }
 
-        private static bool Fits(string type, BaseVendor v) => type switch
-        {
-            "VendorWeaponer"    => v is Weaponsmith,
-            "VendorSmith"       => v is Blacksmith or Armorer or Weaponsmith,
-            "VendorMage"        => v is Mage or Scribe,
-            "VendorTailor"      => v is Tailor or Weaver,
-            "VendorCarpenter"   => v is Carpenter,
-            "VendorBowyer"      => v is Bowyer,
-            "VendorAlchemist"   => v is Alchemist or Herbalist,
-            "VendorProvisioner" => v is Provisioner,
-            _                   => false,
-        };
+        private static bool Fits(string type, BaseVendor v) =>
+            type?.StartsWith("Vendor", StringComparison.OrdinalIgnoreCase) == true &&
+            BotVendorPurchase.VendorFits(type, v);
 
         private static BaseVendor FindNpc(Map map, Point3D at, string type)
         {

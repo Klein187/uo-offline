@@ -1,0 +1,81 @@
+--- a/Projects/UOContent/Items/Misc/Corpses/CorpsePackets.cs
++++ b/Projects/UOContent/Items/Misc/Corpses/CorpsePackets.cs
+@@ -24,12 +24,12 @@
+     private static readonly System.Collections.Generic.List<Item> EmptyEquip = new();
+     public static void SendCorpseEquip(this NetState ns, Mobile beholder, Corpse beheld)
+     {
+-        if (ns.CannotSendPackets())
++        if (ns.CannotSendPackets() || beholder == null)
+         {
+             return;
+         }
+ 
+-        var list = beheld.EquipItems;
++        var list = beheld.EquipItems ?? EmptyEquip;
+ 
+         var maxLength = 8 + (list.Count + 2) * 5;
+         var writer = new SpanWriter(stackalloc byte[maxLength]);
+@@ -41,7 +41,7 @@
+         {
+             var item = list[i];
+ 
+-            if (!item.Deleted && beholder.CanSee(item) && item.Parent == beheld)
++            if (item is { Deleted: false } && item.Parent == beheld && beholder.CanSee(item))
+             {
+                 writer.Write((byte)(item.Layer + 1));
+                 writer.Write(item.Serial);
+@@ -71,7 +71,7 @@
+ 
+     public static void SendCorpseContent(this NetState ns, Mobile beholder, Corpse beheld)
+     {
+-        if (ns.CannotSendPackets())
++        if (ns.CannotSendPackets() || beholder == null)
+         {
+             return;
+         }
+@@ -105,7 +105,7 @@
+         {
+             var child = list[i];
+ 
+-            if (!child.Deleted && child.Parent == beheld && beholder.CanSee(child))
++            if (child is { Deleted: false } && child.Parent == beheld && beholder.CanSee(child))
+             {
+                 writer.Write(child.Serial);
+                 writer.Write((ushort)child.ItemID);
+--- a/Projects/UOContent.Tests/Tests/Items/Misc/Corpses/CorpsePacketTests.cs
++++ b/Projects/UOContent.Tests/Tests/Items/Misc/Corpses/CorpsePacketTests.cs
+@@ -10,6 +10,34 @@
+ [Collection("Sequential UOContent Tests")]
+ public class CorpsePacketTests
+ {
++    [Theory]
++    [InlineData(ProtocolChanges.None)]
++    [InlineData(ProtocolChanges.ContainerGridLines)]
++    public void MissingEquipmentIsSkipped(ProtocolChanges changes)
++    {
++        var m = new Mobile((Serial)0x1);
++        m.DefaultMobileInit();
++        var c = new Corpse(m, null);
++        using var ns = PacketTestUtilities.CreateTestNetState();
++        ns.ProtocolChanges = changes;
++
++        ns.SendCorpseContent(m, c);
++        ns.SendCorpseEquip(m, c);
++        var expected = ns.SendBuffer.GetReadSpan().ToArray();
++
++        var items = new System.Collections.Generic.List<Item> { null };
++        var other = new Corpse(m, items);
++        using var second = PacketTestUtilities.CreateTestNetState();
++        second.ProtocolChanges = changes;
++        second.SendCorpseContent(m, other);
++        second.SendCorpseEquip(m, other);
++        var result = second.SendBuffer.GetReadSpan();
++        Assert.Equal(13, expected.Length);
++        Assert.Equal(13, result.Length);
++        Assert.Equal(0, result[4]);
++        Assert.Equal(0, result[12]);
++    }
++
+     [Fact]
+     public void TestCorpseEquipPacket()
+     {

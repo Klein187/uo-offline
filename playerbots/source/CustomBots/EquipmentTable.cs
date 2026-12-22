@@ -1,21 +1,21 @@
 // =========================================================================
-// EquipmentTable.cs — Class + tier based equipment generation with rich
+// EquipmentTable.cs â€” Class + tier based equipment generation with rich
 // variety. Inspired by classic UO bank-sitting scenes where every player
 // looks distinct: hats, cloaks, sashes, masks, colors.
 //
 // Generation pipeline:
-//   1. ROLL CLASS LOOK — armor archetype + class weapon. Each class has
+//   1. ROLL CLASS LOOK â€” armor archetype + class weapon. Each class has
 //      a WEIGHTED set of armor possibilities (Warriors usually plate but
 //      sometimes chain or studded; Mages usually robes but sometimes
 //      studded; etc.). Class identity is preserved but not locked.
 //
-//   2. UNIVERSAL ACCESSORIES — hats, cloaks, sashes, gloves overlays,
+//   2. UNIVERSAL ACCESSORIES â€” hats, cloaks, sashes, gloves overlays,
 //      bandanas. Rolled INDEPENDENTLY of class, with their own
 //      probabilities. A Warrior in plate might also wear a feathered
 //      hat and a green sash. Some bots get jester hats and skull caps
 //      and animal masks. The visual chaos of real UO.
 //
-//   3. FOOTWEAR SAFETY NET — anyone without shoes gets some.
+//   3. FOOTWEAR SAFETY NET â€” anyone without shoes gets some.
 // =========================================================================
 
 using System;
@@ -38,7 +38,7 @@ namespace Server.CustomBots
         }
 
         // -------------------------------------------------------------------
-        // Backpack loot — gold and class-appropriate carry items, so a bot
+        // Backpack loot â€” gold and class-appropriate carry items, so a bot
         // is worth snooping/stealing from and drops a real corpse on death.
         //
         // Gold scales with skill tier (a Grandmaster carries a fatter
@@ -62,83 +62,25 @@ namespace Server.CustomBots
                 BotSkillTier.Grandmaster => 1400,
                 _                        => 100,
             };
-            // ±35% spread so bots aren't all carrying identical purses.
+            // Â±35% spread so bots aren't all carrying identical purses.
             int gold = (int)(goldBase * Utility.RandomMinMax(65, 135) / 100.0);
             if (gold > 0) AddToPack(bot, "Server.Items.Gold", gold);
 
-            // --- Class-appropriate carry items ---
+            // A single combat pack on spawn or replacement after a lost
+            // corpse. Keep job supplies separate from random civilian loot.
             switch (cls)
             {
+                case BotClass.Mage:
                 case BotClass.Warrior:
                 case BotClass.Fencer:
                 case BotClass.Archer:
                 case BotClass.Ranger:
-                    // The dexxer pack: a real bandage PILE (no invisible
-                    // refills — this stock has to last until the next
-                    // provisioner run), the potion battery, trapped
-                    // pouches, and a few reagents for Recall and Heal.
-                    // Counts scale with tier — a Novice carries a fraction
-                    // of the veteran kit.
-                    AddToPack(bot, "Server.Items.Bandage",
-                              KitScale(60, 100, tier));
-                    AddMany(bot, BotSkillTierHelper.Rank(tier) >= 3
-                        ? "Server.Items.GreaterHealPotion"
-                        : "Server.Items.HealPotion", KitScale(5, 12, tier));
-                    AddMany(bot, "Server.Items.CurePotion", KitScale(4, 8, tier));
-                    AddMany(bot, "Server.Items.RefreshPotion", KitScale(4, 10, tier));
-                    AddMany(bot, "Server.Items.StrengthPotion", KitScale(3, 6, tier));
-                    AddMany(bot, "Server.Items.AgilityPotion", KitScale(3, 6, tier));
-                    if (BotSkillTierHelper.Rank(tier) >= 2)
-                    {
-                        AddTrappedPouches(bot, KitScale(2, 6, tier));
-                        AddRecallRegBundle(bot);
-                    }
-                    // ...and often a backup weapon riding in the pack.
-                    if (Utility.RandomDouble() < 0.30)
-                    {
-                        PackSpareWeapon(bot, tier);
-                    }
-                    break;
-
-                case BotClass.Mage:
-                    // The classic 1999 tank-mage pack: the full reagent
-                    // stash, walls of Greater Heal / Greater Cure / Total
-                    // Refresh bottles, buff and explosion pots, and the
-                    // era essential — trapped pouches, because popping one
-                    // broke Paralyze instantly. (Total refresh, NOT mana
-                    // potions — those didn't exist; a winded mage
-                    // meditated.) All tier-scaled: a Novice carries a
-                    // starter kit, a GM the whole hotkeyed arsenal.
-                    AddReagentStash(bot, tier);
-                    AddMany(bot, "Server.Items.GreaterHealPotion", KitScale(10, 20, tier));
-                    AddMany(bot, "Server.Items.GreaterCurePotion", KitScale(10, 20, tier));
-                    AddMany(bot, "Server.Items.TotalRefreshPotion", KitScale(10, 20, tier));
-                    AddMany(bot, "Server.Items.StrengthPotion", KitScale(5, 10, tier));
-                    AddMany(bot, "Server.Items.AgilityPotion", KitScale(5, 10, tier));
-                    if (BotSkillTierHelper.Rank(tier) >= 2)
-                    {
-                        AddMany(bot, "Server.Items.GreaterExplosionPotion",
-                                KitScale(5, 10, tier));
-                    }
-                    AddTrappedPouches(bot, KitScale(5, 10, tier));
-                    PackSpareTankWeapon(bot, tier);
-                    break;
-
+                case BotClass.Bard:
                 case BotClass.Healer:
-                    AddToPack(bot, "Server.Items.Bandage",
-                              Utility.RandomMinMax(15, 40));
-                    AddReagentStash(bot, tier);
-                    break;
-
                 case BotClass.Tamer:
-                    // The tamer's working kit: vet bandages for the pet
-                    // and a slab of raw ribs — the pet EATS for real, and
-                    // a tamer that runs dry watches its loyalty slide.
-                    AddToPack(bot, "Server.Items.Bandage",
-                              KitScale(30, 50, tier));
-                    AddToPack(bot, "Server.Items.RawRibs",
-                              KitScale(15, 25, tier));
-                    break;
+                case BotClass.TreasureHunter:
+                    AddCombatSupplies(bot, cls, tier);
+                    return;
 
                 case BotClass.Thief:
                     // Thieves carry the tools of the trade.
@@ -155,29 +97,12 @@ namespace Server.CustomBots
                     // Seed a few finished pieces of the bot's trade so a
                     // freshly-seen artisan already looks established. The set
                     // is data-driven per class (CrafterProfiles.StarterProps)
-                    // — the same engine the production loop draws from.
+                    // â€” the same engine the production loop draws from.
                     SeedCrafterStarterProps(bot);
                     break;
 
-                case BotClass.Bard:
-                    MaybeAddToPack(bot, "Server.Items.HealPotion", 0.4,
-                                   Utility.RandomMinMax(1, 3));
-                    break;
-
-                case BotClass.TreasureHunter:
-                    // The dig kit: shovel, picks for the chest, reagents
-                    // for the guardians (they fight with spells).
-                    AddToPack(bot, "Server.Items.Shovel", 1);
-                    AddToPack(bot, "Server.Items.Lockpick",
-                              Utility.RandomMinMax(3, 12));
-                    AddReagentStash(bot, tier);
-                    MaybeAddToPack(bot, "Server.Items.Torch", 0.5, 1);
-                    MaybeAddToPack(bot, "Server.Items.HealPotion", 0.4,
-                                   Utility.RandomMinMax(1, 3));
-                    break;
-
                 case BotClass.Merchant:
-                    // The richest characters in T2A — a heavier purse and
+                    // The richest characters in T2A â€” a heavier purse and
                     // the appraiser's scales.
                     AddToPack(bot, "Server.Items.Gold",
                               Utility.RandomMinMax(100, 150 + 150 * BotSkillTierHelper.Rank(tier)));
@@ -196,43 +121,29 @@ namespace Server.CustomBots
                     AddToPack(bot, cls == BotClass.Miner
                         ? "Server.Items.IronOre" : "Server.Items.Log",
                         Utility.RandomMinMax(3, 15));
-                    AddToPack(bot, "Server.Items.Bandage",
-                              Utility.RandomMinMax(3, 10));
                     MaybeAddToPack(bot, "Server.Items.Kindling", 0.5,
                                    Utility.RandomMinMax(2, 5));
-                    // Veteran lumberjacks ran the era's axe-burst PvP
-                    // build — same backpack as a dexxer, scaled down for
-                    // the working life.
-                    if (cls == BotClass.Lumberjack &&
-                        BotSkillTierHelper.Rank(tier) >= 3)
+                    if (cls == BotClass.Lumberjack && BotSkillTierHelper.Rank(tier) >= 3)
                     {
-                        AddToPack(bot, "Server.Items.Bandage",
-                                  KitScale(30, 60, tier));
-                        AddMany(bot, "Server.Items.HealPotion", KitScale(3, 8, tier));
-                        AddMany(bot, "Server.Items.RefreshPotion", KitScale(3, 6, tier));
-                        AddMany(bot, "Server.Items.StrengthPotion", KitScale(2, 5, tier));
-                        AddTrappedPouches(bot, KitScale(1, 4, tier));
-                        AddRecallRegBundle(bot);
+                        AddCombatSupplies(bot, cls, tier);
+                        return;
                     }
+                    AddToPack(bot, "Server.Items.Bandage", Utility.RandomMinMax(3, 10));
                     break;
-
             }
 
-            // --- Spell scrolls — casters carry a working selection ---
-            AddSpellScrolls(bot, cls, tier);
+            // --- Travel magic â€” marked recall runes ---
+            AddTravelMagic(bot);
 
-            // --- Travel magic — marked recall runes ---
-            AddTravelMagic(bot, cls, tier);
-
-            // --- Recall scrolls — the era's bus ticket, but a PAID one.
+            // --- Recall scrolls â€” the era's bus ticket, but a PAID one.
             // Veterans kept a stack; a fresh character walked everywhere
             // (18gp a scroll was real money). Tier decides the wallet:
-            //   Novice/Apprentice — none; they walk like every newbie did.
-            //   Journeyman       — sometimes one or two saved-up escapes.
-            //   Adept and up     — a working stack, growing with wealth.
-            // Casters need none of this — enough Magery casts it.
+            //   Novice/Apprentice â€” none; they walk like every newbie did.
+            //   Journeyman       â€” sometimes one or two saved-up escapes.
+            //   Adept and up     â€” a working stack, growing with wealth.
+            // Casters need none of this â€” enough Magery casts it.
             // Looped adds (not one stack) so it works whether or not
-            // scrolls stack. No invisible refills — the mage shop sells
+            // scrolls stack. No invisible refills â€” the mage shop sells
             // more (BotSupplies, same tier rules).
             int recallScrolls = BotSkillTierHelper.Rank(tier) switch
             {
@@ -247,7 +158,7 @@ namespace Server.CustomBots
                 AddToPack(bot, "Server.Items.RecallScroll", 1);
             }
 
-            // --- Travel reagents — Recall is a REAL cast now, so anyone
+            // --- Travel reagents â€” Recall is a REAL cast now, so anyone
             // with book-recall Magery keeps the trio (black pearl,
             // bloodmoss, mandrake) in the pack. Full casters' reagent
             // stash already covers it; this seeds the utility-magery
@@ -265,16 +176,16 @@ namespace Server.CustomBots
                 }
             }
 
-            // --- Potion belt — heal/cure/refresh and the odd extra ---
+            // --- Potion belt â€” heal/cure/refresh and the odd extra ---
             AddPotionKit(bot, cls, tier);
 
-            // --- Valuables — gems and jewelry, tier-scaled ---
+            // --- Valuables â€” gems and jewelry, tier-scaled ---
             AddValuables(bot, cls, tier);
 
             // --- A bag or pouch with themed contents inside ---
             AddBagOfGoodies(bot, cls, tier);
 
-            // --- The random-person layer — class-blind grab bag ---
+            // --- The random-person layer â€” class-blind grab bag ---
             AddRandomPersonLayer(bot, tier);
 
             // --- Odds and ends most travelers carry ---
@@ -285,7 +196,7 @@ namespace Server.CustomBots
         // The random-person layer. Real players' packs were never on-theme:
         // a mage hauled a magic axe he looted and can't use, a warrior kept
         // scrolls he can't read to sell, a smith bought reagents for a
-        // friend. Every bot gets 1-3 draws from this CLASS-BLIND grab bag —
+        // friend. Every bot gets 1-3 draws from this CLASS-BLIND grab bag â€”
         // it's what breaks the "RPG vendor NPC" feel.
         // -------------------------------------------------------------------
         private static readonly string[] ReagentTypes =
@@ -331,7 +242,7 @@ namespace Server.CustomBots
             "Server.Items.Tambourine",
         };
 
-        // A loose weapon in the pack — possibly magic (looted, bought,
+        // A loose weapon in the pack â€” possibly magic (looted, bought,
         // held to sell). Class-blind: this is how a mage ends up hauling
         // a katana of might.
         private static void PackSpareWeapon(PlayerBot bot, BotSkillTier tier)
@@ -356,12 +267,12 @@ namespace Server.CustomBots
                         PackSpareWeapon(bot, tier);
                         break;
 
-                    case 1: // scrolls — loot/merchandise, no caster needed
+                    case 1: // scrolls â€” loot/merchandise, no caster needed
                         int scrolls = Utility.RandomMinMax(1, 2);
                         for (int i = 0; i < scrolls; i++)
                         {
                             AddToPack(bot,
-                                ScrollPool[Utility.Random(ScrollPool.Length)].type, 1);
+                                ScrollPool[Utility.Random(ScrollPool.Length)], 1);
                         }
                         break;
 
@@ -396,12 +307,12 @@ namespace Server.CustomBots
                         AddToPack(bot, BookTypes[Utility.Random(BookTypes.Length)], 1);
                         break;
 
-                    case 6: // lockpicks — everyone's a little shady
+                    case 6: // lockpicks â€” everyone's a little shady
                         AddToPack(bot, "Server.Items.Lockpick",
                                   Utility.RandomMinMax(2, 6));
                         break;
 
-                    case 7: // a fishing pole — anyone might fish
+                    case 7: // a fishing pole â€” anyone might fish
                         AddToPack(bot, "Server.Items.FishingPole", 1);
                         break;
 
@@ -410,7 +321,7 @@ namespace Server.CustomBots
                             InstrumentTypes[Utility.Random(InstrumentTypes.Length)], 1);
                         break;
 
-                    case 9: // camping kit — bedroll and kindling, pure T2A
+                    case 9: // camping kit â€” bedroll and kindling, pure T2A
                         AddToPack(bot, "Server.Items.Bedroll", 1);
                         AddToPack(bot, "Server.Items.Kindling",
                                   Utility.RandomMinMax(2, 5));
@@ -437,7 +348,7 @@ namespace Server.CustomBots
 
         // -------------------------------------------------------------------
         // Potion belt. Real T2A players rarely left town without heal,
-        // cure, and refresh potions — bots shouldn't either. Potion grade
+        // cure, and refresh potions â€” bots shouldn't either. Potion grade
         // scales with tier (lesser -> regular -> greater), and top-tier
         // fighters sometimes pack purple pots.
         // -------------------------------------------------------------------
@@ -474,7 +385,7 @@ namespace Server.CustomBots
 
             MaybeAddToPack(bot, "Server.Items.NightSightPotion", 0.10, 1);
 
-            // Purple pots — the veteran fighter's surprise.
+            // Purple pots â€” the veteran fighter's surprise.
             bool fighter = cls is BotClass.Warrior or BotClass.Fencer
                 or BotClass.Archer or BotClass.Ranger;
             if (fighter && rank >= 5 && Utility.RandomDouble() < 0.15)
@@ -485,7 +396,7 @@ namespace Server.CustomBots
         }
 
         // -------------------------------------------------------------------
-        // A bag/pouch WITH CONTENTS — nothing reads "real player" like
+        // A bag/pouch WITH CONTENTS â€” nothing reads "real player" like
         // opening a snooped backpack and finding another bag with someone's
         // kit organized inside it. One themed container per bot (40%);
         // thieves also carry someone ELSE'S pouch.
@@ -498,12 +409,7 @@ namespace Server.CustomBots
             {
                 var bag = NewCarryBag();
 
-                // Mages favor a spare reagent pouch; everyone else rolls a
-                // theme.
-                int theme = cls == BotClass.Mage && Utility.RandomDouble() < 0.5
-                    ? 4
-                    : Utility.Random(4);
-
+                int theme = Utility.Random(4);
                 switch (theme)
                 {
                     case 0: // rainy-day purse
@@ -541,17 +447,6 @@ namespace Server.CustomBots
                         {
                             AddToBag(bag, JewelryTypes[Utility.Random(JewelryTypes.Length)], 1);
                         }
-                        break;
-
-                    default: // mage's spare reagent pouch
-                        AddToBag(bag, "Server.Items.BlackPearl",
-                                 Utility.RandomMinMax(5, 15));
-                        AddToBag(bag, "Server.Items.MandrakeRoot",
-                                 Utility.RandomMinMax(5, 15));
-                        AddToBag(bag, "Server.Items.SulfurousAsh",
-                                 Utility.RandomMinMax(5, 15));
-                        AddToBag(bag, "Server.Items.SpidersSilk",
-                                 Utility.RandomMinMax(5, 15));
                         break;
                 }
 
@@ -596,92 +491,28 @@ namespace Server.CustomBots
         }
 
         // -------------------------------------------------------------------
-        // Spell scrolls. Mages and Healers always carry a few (scribed or
-        // bought — a caster's working stock); Bards dabble. The pool is
-        // gated by tier so a Novice carries Cure and Teleport scrolls while
-        // a Grandmaster's pack turns up Flamestrike and Gate Travel.
-        // -------------------------------------------------------------------
-        private static readonly (string type, int minRank)[] ScrollPool =
+        // A loose scroll may turn up in a civilian pack.
+        private static readonly string[] ScrollPool =
         {
-            ("Server.Items.CureScroll",         0),
-            ("Server.Items.TeleportScroll",     0),
-            ("Server.Items.FireballScroll",     1),
-            ("Server.Items.RecallScroll",       1),
-            ("Server.Items.GreaterHealScroll",  2),
-            ("Server.Items.LightningScroll",    2),
-            ("Server.Items.MagicReflectScroll", 3),
-            ("Server.Items.EnergyBoltScroll",   4),
-            ("Server.Items.MarkScroll",         4),
-            ("Server.Items.FlamestrikeScroll",  5),
-            ("Server.Items.GateTravelScroll",   5),
+            "Server.Items.CureScroll",
+            "Server.Items.TeleportScroll",
+            "Server.Items.FireballScroll",
+            "Server.Items.RecallScroll",
+            "Server.Items.GreaterHealScroll",
+            "Server.Items.LightningScroll",
+            "Server.Items.MagicReflectScroll",
+            "Server.Items.EnergyBoltScroll",
+            "Server.Items.MarkScroll",
+            "Server.Items.FlamestrikeScroll",
+            "Server.Items.GateTravelScroll",
         };
 
-        private static void AddSpellScrolls(PlayerBot bot, BotClass cls, BotSkillTier tier)
+        private static void AddTravelMagic(PlayerBot bot)
         {
-            bool caster = cls == BotClass.Mage || cls == BotClass.Healer;
-            bool dabbler = cls == BotClass.Bard;
-            if (!caster && !(dabbler && Utility.RandomDouble() < 0.30)) return;
-
-            int rank = BotSkillTierHelper.Rank(tier);
-
-            // Eligible slice of the pool for this tier.
-            int eligible = 0;
-            for (int i = 0; i < ScrollPool.Length; i++)
+            if (Utility.RandomDouble() < 0.20)
             {
-                if (ScrollPool[i].minRank <= rank) eligible++;
-            }
-            if (eligible == 0) return;
-
-            // Casters carry more scrolls at higher tiers; a bard just one.
-            int count = dabbler ? 1 : 1 + rank / 2;
-            for (int n = 0; n < count; n++)
-            {
-                var pick = ScrollPool[Utility.Random(eligible)];
-                AddToPack(bot, pick.type, 1);
-            }
-        }
-
-        // -------------------------------------------------------------------
-        // Travel magic. Casters carry recall runes MARKED for real places —
-        // snoop a mage and find "a recall rune for Britain Bank". Rune
-        // targets come from the live destination catalog, so they're
-        // genuine locations. Master+ mages sometimes carry a runebook, and
-        // any bot may have picked up a blank rune somewhere.
-        // -------------------------------------------------------------------
-        private static void AddTravelMagic(PlayerBot bot, BotClass cls, BotSkillTier tier)
-        {
-            int rank = BotSkillTierHelper.Rank(tier);
-
-            // NO runebooks — those arrived with UO:R (2000). In T2A you
-            // carried loose marked runes, so that's what bots carry.
-            if (cls == BotClass.Mage)
-            {
-                if (rank >= 2 && Utility.RandomDouble() < 0.70)
-                {
-                    // A working mage keeps a small rune collection; the
-                    // best of them carry a proper handful.
-                    int runes = Utility.RandomMinMax(1, rank >= 5 ? 4 : 2);
-                    for (int i = 0; i < runes; i++)
-                    {
-                        AddMarkedRune(bot);
-                    }
-                }
-            }
-            else if (cls == BotClass.Healer)
-            {
-                if (Utility.RandomDouble() < 0.40)
-                {
-                    AddMarkedRune(bot);
-                }
-            }
-            else if (Utility.RandomDouble() < 0.20)
-            {
-                // Everyone else: 1-in-5 keeps a single marked rune — the
-                // classic "rune to home" every real player carried.
                 AddMarkedRune(bot);
             }
-
-            // Anyone might have a blank rune rattling around the pack.
             MaybeAddToPack(bot, "Server.Items.RecallRune", 0.08, 1);
         }
 
@@ -714,7 +545,7 @@ namespace Server.CustomBots
         }
 
         // -------------------------------------------------------------------
-        // Valuables — the "worth robbing" layer. Gem and jewelry chances
+        // Valuables â€” the "worth robbing" layer. Gem and jewelry chances
         // scale with tier (rich veterans, threadbare novices). Thieves are
         // the exception: whatever their skill, their packs are suspiciously
         // full of OTHER people's valuables.
@@ -764,7 +595,7 @@ namespace Server.CustomBots
         }
 
         // -------------------------------------------------------------------
-        // Odds and ends — the human clutter that makes a snooped pack read
+        // Odds and ends â€” the human clutter that makes a snooped pack read
         // like a person: half a meal, a torch, dice, a spyglass.
         // -------------------------------------------------------------------
         private static readonly string[] FoodTypes =
@@ -810,35 +641,6 @@ namespace Server.CustomBots
             }
         }
 
-        // Add a spread of the 8 standard magery reagents to the pack.
-        // Amount per reagent scales with skill tier — a higher-skill caster
-        // casts more often and with costlier spells, so carries a deeper
-        // reagent supply. Each reagent gets its tier base ±30% spread.
-        private static void AddReagentStash(PlayerBot bot, BotSkillTier tier)
-        {
-            // Era-sized stash — combat casting genuinely consumes these
-            // and nothing refills them but a real mage-shop run.
-            int regBase = tier switch
-            {
-                BotSkillTier.Novice      => 25,
-                BotSkillTier.Apprentice  => 35,
-                BotSkillTier.Journeyman  => 45,
-                BotSkillTier.Adept       => 60,
-                BotSkillTier.Expert      => 75,
-                BotSkillTier.Master      => 90,
-                BotSkillTier.Grandmaster => 100,
-                _                        => 40,
-            };
-
-            foreach (var r in ReagentTypes)
-            {
-                // ±30% per-reagent spread so the stash isn't uniform.
-                int amt = (int)(regBase * Utility.RandomMinMax(70, 130) / 100.0);
-                if (amt < 1) amt = 1;
-                AddToPack(bot, r, amt);
-            }
-        }
-
         // Add to pack with a probability gate.
         private static void MaybeAddToPack(PlayerBot bot, string itemType,
                                            double chance, int amount)
@@ -847,92 +649,21 @@ namespace Server.CustomBots
                 AddToPack(bot, itemType, amount);
         }
 
-        // Tier-scaled kit count: a Novice carries ~40% of the full veteran
-        // loadout, a Grandmaster the whole thing.
-        private static int KitScale(int min, int max, BotSkillTier tier)
+        private static void AddCombatSupplies(PlayerBot bot, BotClass cls, BotSkillTier tier)
         {
-            double frac = 0.4 + 0.1 * BotSkillTierHelper.Rank(tier);
-            return Math.Max(1, (int)Math.Round(Utility.RandomMinMax(min, max) * frac));
-        }
-
-        // Potions and pouches don't stack — add them one at a time, the
-        // classic wall of bottles a snooped PvP pack showed.
-        private static void AddMany(PlayerBot bot, string itemType, int count)
-        {
-            for (int i = 0; i < count; i++)
+            foreach (var supply in BotSupplies.Kit(bot, cls, tier))
             {
-                AddToPack(bot, itemType, 1);
+                BotSupplies.Give(bot, supply.Type, supply.Target - BotSupplies.Count(bot.Backpack, supply.Type));
+            }
+            if (cls == BotClass.TreasureHunter)
+            {
+                AddToPack(bot, "Server.Items.Shovel", 1);
+                AddToPack(bot, "Server.Items.Lockpick", Utility.RandomMinMax(3, 12));
+                MaybeAddToPack(bot, "Server.Items.Torch", 0.5, 1);
             }
         }
 
-        // The era essential: a self-cast Magic Trap pouch. Popping one
-        // broke Paralyze instantly, so veterans carried a row of them.
-        // Same trap values the Magic Trap spell writes pre-AOS.
-        private static void AddTrappedPouches(PlayerBot bot, int count)
-        {
-            for (int i = 0; i < count; i++)
-            {
-                var pouch = new Pouch
-                {
-                    TrapType  = TrapType.MagicTrap,
-                    TrapPower = 1,
-                    TrapLevel = 0,
-                };
-                if (Utility.RandomDouble() < 0.5)
-                {
-                    pouch.Hue = PaletteHue(); // dyed so the hotkey row reads at a glance
-                }
-                bot.AddToBackpack(pouch);
-            }
-        }
-
-        // A dexxer's "few reagents for Recall and Heal" — just the five
-        // that matter, in shallow stacks.
-        private static void AddRecallRegBundle(PlayerBot bot)
-        {
-            AddToPack(bot, "Server.Items.BlackPearl",   Utility.RandomMinMax(5, 15));
-            AddToPack(bot, "Server.Items.Bloodmoss",    Utility.RandomMinMax(5, 15));
-            AddToPack(bot, "Server.Items.MandrakeRoot", Utility.RandomMinMax(5, 15));
-            AddToPack(bot, "Server.Items.Garlic",       Utility.RandomMinMax(5, 15));
-            AddToPack(bot, "Server.Items.Ginseng",      Utility.RandomMinMax(5, 15));
-        }
-
-        // The murderer's extras, stacked on top of the class kit: more
-        // explosion pots and trapped pouches (the Red Mage signature).
-        // A red owns nothing worth keeping — it all rides into the fight.
-        public static void AddPKExtras(PlayerBot bot, BotSkillTier tier)
-        {
-            AddMany(bot, "Server.Items.GreaterExplosionPotion", KitScale(3, 6, tier));
-            AddTrappedPouches(bot, KitScale(2, 5, tier));
-        }
-
-        // "Extra halberd(s)" — a veteran tank mage packed a spare of its
-        // weapon line, because the one in hand ends up on a corpse
-        // eventually.
-        private static void PackSpareTankWeapon(PlayerBot bot, BotSkillTier tier)
-        {
-            if (BotSkillTierHelper.Rank(tier) < 3 || Utility.RandomDouble() > 0.5)
-            {
-                return;
-            }
-
-            double sw = bot.Skills[SkillName.Swords].Base;
-            double mc = bot.Skills[SkillName.Macing].Base;
-            double fn = bot.Skills[SkillName.Fencing].Base;
-            double best = Math.Max(sw, Math.Max(mc, fn));
-            if (best < BotSkillTemplates.TankWeaponSkillMin)
-            {
-                return; // scribe mage — nothing to swing
-            }
-
-            BaseWeapon spare = best == sw ? new Halberd()
-                             : best == mc ? new WarHammer()
-                             : (BaseWeapon)new Spear();
-            MaybeEnchantWeapon(spare, tier);
-            bot.AddToBackpack(spare);
-        }
-
-        // Seed a crafter's starter props from its subtype profile — a few
+        // Seed a crafter's starter props from its subtype profile â€” a few
         // finished goods so a fresh crafter isn't empty-handed. Factories
         // build real item instances (compile-checked, not reflection).
         private static void SeedCrafterStarterProps(PlayerBot bot)
@@ -952,11 +683,11 @@ namespace Server.CustomBots
         }
 
         // -------------------------------------------------------------------
-        // Class look — armor archetype + weapon, weighted by class.
+        // Class look â€” armor archetype + weapon, weighted by class.
         //
         // Each class has a primary armor type (Plate for Warriors, Robe for
         // Mages, etc.) but occasionally rolls something different to add
-        // variety. A Warrior in studded leather is uncommon but possible —
+        // variety. A Warrior in studded leather is uncommon but possible â€”
         // maybe they're "off-duty" or scouting.
         // -------------------------------------------------------------------
         private static void RollClassLook(PlayerBot bot, BotClass cls, BotSkillTier tier)
@@ -992,16 +723,16 @@ namespace Server.CustomBots
         private static void RollWarriorLook(PlayerBot bot, BotSkillTier tier)
         {
             int roll = Utility.Random(100);
-            //  0–69: plate
-            // 70–89: chain
-            // 90–96: studded
-            // 97–99: just robes (casual look — most players had "town clothes")
+            //  0â€“69: plate
+            // 70â€“89: chain
+            // 90â€“96: studded
+            // 97â€“99: just robes (casual look â€” most players had "town clothes")
             if (roll < 70)       PlatesUp(bot, tier);
             else if (roll < 90)  ChainsUp(bot, tier);
             else if (roll < 97)  StuddedUp(bot, tier);
             else                 RobeAndCasual(bot, tier);
 
-            // Weapon — Warriors always carry one. The era's typical dexxer
+            // Weapon â€” Warriors always carry one. The era's typical dexxer
             // arms: swords, the halberd, the executioner's axe.
             EquipWeapon(bot, tier, new int[] { 0, 1, 2, 3, 4, 5 }); // sword/axe pool
 
@@ -1012,17 +743,17 @@ namespace Server.CustomBots
         private static void RollMageLook(PlayerBot bot, BotSkillTier tier)
         {
             int roll = Utility.Random(100);
-            //  0–39: robe + wizard hat (the classic bank look)
-            // 40–51: robe only
-            // 52–81: full leather suit — THE tank mage field rig: medable
+            //  0â€“39: robe + wizard hat (the classic bank look)
+            // 40â€“51: robe only
+            // 52â€“81: full leather suit â€” THE tank mage field rig: medable
             //        and cheap, because you were going to lose it. Half
             //        wear the robe over it.
-            // 82–91: leather with a plate arm/gorget mixed in (individual
+            // 82â€“91: leather with a plate arm/gorget mixed in (individual
             //        plate pieces happened; FULL plate meant med penalties)
-            // 92–98: studded (battle-mage)
-            // 99: full plate (gish — meditation be damned)
+            // 92â€“98: studded (battle-mage)
+            // 99: full plate (gish â€” meditation be damned)
             //
-            // The LOOK never rolls a weapon — armor/robe only, hands free
+            // The LOOK never rolls a weapon â€” armor/robe only, hands free
             // for casting. Tank-mage variants get their halberd/mace/spear
             // separately via EquipTankMageWeapon (PlayerBot calls it after
             // the outfit roll); pure scribe-mages stay weaponless.
@@ -1049,12 +780,12 @@ namespace Server.CustomBots
             else if (roll < 99)  StuddedUp(bot, tier);   // battle-mage look
             else                 PlatesUp(bot, tier);    // gish look
 
-            // Spellbook — usually present for any mage-class, and FILLED
+            // Spellbook â€” usually present for any mage-class, and FILLED
             // with spells. An empty book reads as wrong (and a real mage
             // needs spells written to cast from it). Content is a 64-bit
             // mask, one bit per spell, 8 spells per circle. A bot knows
             // every spell from circle 1 up through a cap set by skill
-            // tier — a Novice knows the first couple circles, a
+            // tier â€” a Novice knows the first couple circles, a
             // Grandmaster knows all 8.
             if (Utility.RandomDouble() < 0.85)
             {
@@ -1083,10 +814,10 @@ namespace Server.CustomBots
         private static void RollFencerLook(PlayerBot bot, BotSkillTier tier)
         {
             int roll = Utility.Random(100);
-            //  0–74: studded
-            // 75–89: leather
-            // 90–97: robe (light agile look)
-            // 98–99: plate
+            //  0â€“74: studded
+            // 75â€“89: leather
+            // 90â€“97: robe (light agile look)
+            // 98â€“99: plate
             if (roll < 75)       StuddedUp(bot, tier);
             else if (roll < 90)  LeatherUp(bot, tier);
             else if (roll < 98)  RobeAndCasual(bot, tier);
@@ -1098,14 +829,14 @@ namespace Server.CustomBots
         private static void RollArcherLook(PlayerBot bot, BotSkillTier tier)
         {
             int roll = Utility.Random(100);
-            //  0–79: leather (classic)
-            // 80–92: studded
-            // 93–99: just clothes (woodsman)
+            //  0â€“79: leather (classic)
+            // 80â€“92: studded
+            // 93â€“99: just clothes (woodsman)
             if (roll < 80)       LeatherUp(bot, tier);
             else if (roll < 93)  StuddedUp(bot, tier);
             else                 CommonerUp(bot, tier);
 
-            // Bow — Archers should have one. Plain wood (no dyed bows),
+            // Bow â€” Archers should have one. Plain wood (no dyed bows),
             // but it can be a MAGIC bow.
             var archBow = TryNewItem("Server.Items.Bow");
             if (archBow != null)
@@ -1124,19 +855,14 @@ namespace Server.CustomBots
                 }
             }
 
-            // Ammunition — a ranged weapon needs ammo in the pack or it
-            // won't fire, and there are NO invisible refills: this is the
-            // era-sized quiver stock that lasts until the bowyer run.
-            AddToPack(bot, "Server.Items.Arrow", Utility.RandomMinMax(120, 200));
-            AddToPack(bot, "Server.Items.Bolt",  Utility.RandomMinMax(50, 100));
         }
 
         private static void RollTamerLook(PlayerBot bot, BotSkillTier tier)
         {
             int roll = Utility.Random(100);
-            //  0–59: robe
-            // 60–84: leather (practical for handling animals)
-            // 85–99: studded
+            //  0â€“59: robe
+            // 60â€“84: leather (practical for handling animals)
+            // 85â€“99: studded
             if (roll < 60)       RobeAndCasual(bot, tier);
             else if (roll < 85)  LeatherUp(bot, tier);
             else                 StuddedUp(bot, tier);
@@ -1151,7 +877,7 @@ namespace Server.CustomBots
         }
 
         // -------------------------------------------------------------------
-        // GATHERER — hardy work clothes and the trade tool IN HAND. The
+        // GATHERER â€” hardy work clothes and the trade tool IN HAND. The
         // hatchet/pickaxe is a real weapon (Swords skill), so the same tool
         // that fells trees fends off wolves.
         // -------------------------------------------------------------------
@@ -1167,14 +893,14 @@ namespace Server.CustomBots
             {
                 PlatesUp(bot, tier);
             }
-            //  0–59: commoner work clothes
-            // 60–89: leather (been out in the wild a while)
-            // 90–99: studded (the veterans)
+            //  0â€“59: commoner work clothes
+            // 60â€“89: leather (been out in the wild a while)
+            // 90â€“99: studded (the veterans)
             else if (roll < 60)      CommonerUp(bot, tier);
             else if (roll < 90) LeatherUp(bot, tier);
             else                StuddedUp(bot, tier);
 
-            // Half apron — the working man's badge.
+            // Half apron â€” the working man's badge.
             if (Utility.RandomDouble() < 0.40)
             {
                 var apron = TryNewItem("Server.Items.HalfApron", DrabHue());
@@ -1182,7 +908,7 @@ namespace Server.CustomBots
             }
 
             // The tool, equipped. A veteran lumberjack's "tool" is the
-            // dreamed-of Executioner's Axe or Large Battle Axe — possibly
+            // dreamed-of Executioner's Axe or Large Battle Axe â€” possibly
             // exceptional, occasionally magic (of Vanquishing if the
             // ladder smiles).
             Item tool;
@@ -1208,7 +934,7 @@ namespace Server.CustomBots
 
         private static void RollCrafterLook(PlayerBot bot, BotSkillTier tier)
         {
-            // FISHERMAN — a weathered dockworker look with real variety so a
+            // FISHERMAN â€” a weathered dockworker look with real variety so a
             // row of them doesn't read as identical peasants.
             if (bot.Class == BotClass.Fisherman)
             {
@@ -1224,7 +950,7 @@ namespace Server.CustomBots
                     Add(bot, apron, DrabHue());
                 }
 
-                // Varied headgear — not everyone in the same straw hat.
+                // Varied headgear â€” not everyone in the same straw hat.
                 RollFisherHat(bot);
 
                 // An occasional weathered cloak.
@@ -1245,7 +971,7 @@ namespace Server.CustomBots
             else if (roll < 85) LeatherUp(bot, tier);
             else RobeAndCasual(bot, tier);
 
-            // Apron — defining accessory
+            // Apron â€” defining accessory
             if (Utility.RandomDouble() < 0.7)
             {
                 Item apron = Utility.RandomBool() ? (Item)new FullApron() : new HalfApron();
@@ -1299,7 +1025,7 @@ namespace Server.CustomBots
 
         private static void RollBardLook(PlayerBot bot, BotSkillTier tier)
         {
-            // Bards are flashy — colorful clothes, hats, often no real armor.
+            // Bards are flashy â€” colorful clothes, hats, often no real armor.
             int roll = Utility.Random(100);
             if (roll < 55) CommonerUp(bot, tier, bright: true);
             else if (roll < 75) RobeAndCasual(bot, tier, bright: true);
@@ -1321,7 +1047,7 @@ namespace Server.CustomBots
 
         private static void RollTreasureHunterLook(PlayerBot bot, BotSkillTier tier)
         {
-            // Practical field clothes — leather or plain travel wear. No
+            // Practical field clothes â€” leather or plain travel wear. No
             // weapon: like a mage, the hands stay free (guardians are
             // answered with spells, not steel).
             int roll = Utility.Random(100);
@@ -1332,7 +1058,7 @@ namespace Server.CustomBots
 
         private static void RollMerchantLook(PlayerBot bot, BotSkillTier tier)
         {
-            // Merchants dress WELL — fine town clothes, never armor. The
+            // Merchants dress WELL â€” fine town clothes, never armor. The
             // richest characters in T2A looked the part.
             if (Utility.RandomDouble() < 0.7) CommonerUp(bot, tier, bright: true);
             else                              RobeAndCasual(bot, tier, bright: true);
@@ -1341,9 +1067,9 @@ namespace Server.CustomBots
         private static void RollRangerLook(PlayerBot bot, BotSkillTier tier)
         {
             int roll = Utility.Random(100);
-            //  0–69: leather (forest greens)
-            // 70–89: studded
-            // 90–99: chain
+            //  0â€“69: leather (forest greens)
+            // 70â€“89: studded
+            // 90â€“99: chain
             if (roll < 70)       LeatherUp(bot, tier, foresty: true);
             else if (roll < 90)  StuddedUp(bot, tier, foresty: true);
             else                 ChainsUp(bot, tier);
@@ -1356,10 +1082,6 @@ namespace Server.CustomBots
                 {
                     if (bow is BaseWeapon rangerBow) MaybeEnchantWeapon(rangerBow, tier);
                     Add(bot, bow, 0);
-                    // Bow needs arrows in the pack to fire — era-sized
-                    // stock, restocked only by a real bowyer visit.
-                    AddToPack(bot, "Server.Items.Arrow",
-                              Utility.RandomMinMax(120, 200));
                 }
                 else EquipWeapon(bot, tier, new[] { 0, 1 });
             }
@@ -1376,13 +1098,13 @@ namespace Server.CustomBots
         // (Ruin/Might/Force/Power/Vanquishing) and accuracy (Accurate ..
         // Supremely Accurate) levels; armor rolls protection (Defense ..
         // Invulnerability); both may add a durability level. Chance and
-        // ceiling scale with tier — a Novice almost never carries magic,
+        // ceiling scale with tier â€” a Novice almost never carries magic,
         // a Grandmaster often does, but Vanq/Invulnerability stay rare
         // even then, as they were on OSI.
         //
         // Colored metal armor comes from the ORE it was smithed from
-        // (BaseArmor.Resource → the real dull copper/shadow/gold/valorite
-        // hues), never from dye — plate was not dyeable in T2A.
+        // (BaseArmor.Resource â†’ the real dull copper/shadow/gold/valorite
+        // hues), never from dye â€” plate was not dyeable in T2A.
         // -------------------------------------------------------------------
 
         // The colored-ore ladder, common to rare. Iron (the default) is
@@ -1451,7 +1173,7 @@ namespace Server.CustomBots
             int rank = BotSkillTierHelper.Rank(tier);
 
             // Novice ~6% magic weapon; Grandmaster ~48%. A Supremely
-            // Accurate Halberd of Vanquishing was the dream — RollMagicLevel
+            // Accurate Halberd of Vanquishing was the dream â€” RollMagicLevel
             // keeps Vanq/Supremely locked to Master+ and rare even there.
             if (Utility.RandomDouble() < 0.06 + 0.07 * rank)
             {
@@ -1464,12 +1186,12 @@ namespace Server.CustomBots
                 {
                     w.DurabilityLevel = (WeaponDurabilityLevel)RollMagicLevel(rank);
                 }
-                // Bots wear their gear openly — show the name, not "a magic item".
+                // Bots wear their gear openly â€” show the name, not "a magic item".
                 w.Identified = true;
                 return;
             }
 
-            // Not magic — most fighting gear was plain EXCEPTIONAL crafted:
+            // Not magic â€” most fighting gear was plain EXCEPTIONAL crafted:
             // cheap, replaceable, what you fought in because you were going
             // to lose it eventually.
             if (Utility.RandomDouble() < 0.35 + 0.09 * rank)
@@ -1484,7 +1206,7 @@ namespace Server.CustomBots
 
             // Per PIECE, so a suit averages roughly one magic piece at the
             // top tiers and almost never at the bottom. Invulnerability /
-            // Fortification stayed in the bank for guild wars — the ladder
+            // Fortification stayed in the bank for guild wars â€” the ladder
             // caps them to Master+ and they barely roll even there.
             if (Utility.RandomDouble() < 0.02 + 0.03 * rank)
             {
@@ -1522,7 +1244,7 @@ namespace Server.CustomBots
         }
 
         // -------------------------------------------------------------------
-        // ARMOR ARCHETYPES — building blocks called by class roll functions.
+        // ARMOR ARCHETYPES â€” building blocks called by class roll functions.
         // -------------------------------------------------------------------
 
         private static void PlatesUp(PlayerBot bot, BotSkillTier tier)
@@ -1533,7 +1255,7 @@ namespace Server.CustomBots
             AddArmor(bot, new PlateArms(),   tier, metal);
             AddArmor(bot, new PlateGloves(), tier, metal);
             AddArmor(bot, new PlateGorget(), tier, metal);
-            // Plate Helm only sometimes — let the accessories pass add a hat instead
+            // Plate Helm only sometimes â€” let the accessories pass add a hat instead
             if (Utility.RandomDouble() < 0.45)
             {
                 AddArmor(bot, new PlateHelm(), tier, metal);
@@ -1555,7 +1277,7 @@ namespace Server.CustomBots
 
         private static void StuddedUp(PlayerBot bot, BotSkillTier tier, bool darkColors = false, bool foresty = false)
         {
-            // Leather tones only — studded wasn't dyeable rainbow in T2A.
+            // Leather tones only â€” studded wasn't dyeable rainbow in T2A.
             // Thieves get a dark set, rangers an earthy one, everyone else
             // plain leather.
             int hue = darkColors ? DarkHue() : foresty ? ForestHue() : 0;
@@ -1597,7 +1319,7 @@ namespace Server.CustomBots
             Add(bot, new Sandals(), 0);
         }
 
-        // Robe and casual — just a robe in any color, sandals or shoes
+        // Robe and casual â€” just a robe in any color, sandals or shoes
         private static void RobeAndCasual(PlayerBot bot, BotSkillTier tier, bool bright = false)
         {
             int robeHue = bright ? BrightHue() :
@@ -1614,7 +1336,7 @@ namespace Server.CustomBots
             Add(bot, shoes, 0);
         }
 
-        // Commoner — plain shirt + pants. The "town clothes" look.
+        // Commoner â€” plain shirt + pants. The "town clothes" look.
         private static void CommonerUp(PlayerBot bot, BotSkillTier tier,
                                       bool darkColors = false, bool bright = false)
         {
@@ -1660,7 +1382,7 @@ namespace Server.CustomBots
                 Add(bot, new LongPants(pantsHue), 0);
             }
 
-            // Footwear — varied
+            // Footwear â€” varied
             int shoeRoll = Utility.Random(4);
             Item shoes = shoeRoll switch
             {
@@ -1680,7 +1402,7 @@ namespace Server.CustomBots
         // Called after the outfit roll for Mage-class bots (the mage look
         // itself never rolls weapons); the weapon matches whichever combat
         // skill the template variant rolled. Swords = the famous halberd.
-        // Casting auto-pockets it (pre-AOS ClearHands) — AdventurerBehavior
+        // Casting auto-pockets it (pre-AOS ClearHands) â€” AdventurerBehavior
         // re-arms it between casts.
         public static void EquipTankMageWeapon(PlayerBot bot, BotSkillTier tier)
         {
@@ -1690,7 +1412,7 @@ namespace Server.CustomBots
             double best = Math.Max(sw, Math.Max(mc, fn));
             if (best < BotSkillTemplates.TankWeaponSkillMin)
             {
-                return; // scribe mage (or too green to wield) — no weapon
+                return; // scribe mage (or too green to wield) â€” no weapon
             }
 
             // All two-handed on purpose: the spellbook rides on the
@@ -1718,7 +1440,7 @@ namespace Server.CustomBots
                 5  => IsHighTier(tier) ? (BaseWeapon)new ExecutionersAxe() : new BattleAxe(),
                 10 => IsHighTier(tier) ? (BaseWeapon)new GnarledStaff() : new QuarterStaff(),
                 20 => new Kryss(),
-                21 => new WarFork(),   // T2A fencing — no wakizashi (SE-era)
+                21 => new WarFork(),   // T2A fencing â€” no wakizashi (SE-era)
                 22 => new ShortSpear(),
                 _  => new Dagger()
             };
@@ -1744,7 +1466,7 @@ namespace Server.CustomBots
         }
 
         // -------------------------------------------------------------------
-        // UNIVERSAL ACCESSORIES — rolled independently after class look.
+        // UNIVERSAL ACCESSORIES â€” rolled independently after class look.
         //
         // These add the "self-expression" layer that made real UO bank
         // gatherings so visually rich. A Warrior in plate might also wear
@@ -1767,7 +1489,7 @@ namespace Server.CustomBots
             }
 
             // -- CLOAK --
-            // High probability — cloaks were ubiquitous in UO.
+            // High probability â€” cloaks were ubiquitous in UO.
             if (bot.FindItemOnLayer(Layer.Cloak) == null && Utility.RandomDouble() < 0.55)
             {
                 int hue = Utility.RandomDouble() < 0.7 ? PaletteHue() : 0;
@@ -1792,7 +1514,7 @@ namespace Server.CustomBots
         }
 
         // -------------------------------------------------------------------
-        // HATS — randomly pick one of many. Uses reflection so missing
+        // HATS â€” randomly pick one of many. Uses reflection so missing
         // item types (e.g. some builds lack JesterHat or Bandana) don't
         // fail compile. If the named type isn't in this build, we just
         // try the next one in the list.
@@ -1813,11 +1535,11 @@ namespace Server.CustomBots
             "Server.Items.WizardsHat",
             // T2A-era only: no ninja hoods (Samurai Empire, 2004) and no
             // bear/deer/tribal masks (savage era, UO:R 2000). OrcHelm
-            // stays — orcish helms dropped from orcs since launch.
+            // stays â€” orcish helms dropped from orcs since launch.
             "Server.Items.OrcHelm",
         };
 
-        // Headgear pool for fishermen — practical, weathered hats. ~20% go
+        // Headgear pool for fishermen â€” practical, weathered hats. ~20% go
         // bareheaded. Hue varies so even matching hats look different.
         private static readonly string[] _fisherHats =
         {
@@ -1848,7 +1570,7 @@ namespace Server.CustomBots
         private static Item RollRandomHat()
         {
             // Try up to N random picks. TryNewItem handles all the
-            // edge cases — missing types, hue-only constructors, etc.
+            // edge cases â€” missing types, hue-only constructors, etc.
             // If a pick fails, try a different one.
             for (int tries = 0; tries < 5; tries++)
             {
@@ -1856,30 +1578,30 @@ namespace Server.CustomBots
                 var hat = TryNewItem(typeName);
                 if (hat != null) return hat;
             }
-            // Last resort: a FloppyHat — known to exist.
+            // Last resort: a FloppyHat â€” known to exist.
             try { return new FloppyHat(); } catch { return null; }
         }
 
         // ---- Hue helpers ----
         //
         // ERA RULE: in T2A the ONLY way clothing got color was the dye tub,
-        // and the tub's spread is hues 2–1001 (0x0002–0x03E9). Everything
-        // above that — the 0x0400+ "special dye" tones, the 1801–1908
-        // neutral band Utility.RandomNeutralHue() returns — arrived with
+        // and the tub's spread is hues 2â€“1001 (0x0002â€“0x03E9). Everything
+        // above that â€” the 0x0400+ "special dye" tones, the 1801â€“1908
+        // neutral band Utility.RandomNeutralHue() returns â€” arrived with
         // later-era reward dyes and reads as a time traveler to anyone who
         // played in 1998. Every helper below stays inside the tub range.
         // The single exception: TRUE BLACK (0x0001), the 1998 holiday
-        // black dye tub — real in-era, rare, and prized (which is exactly
+        // black dye tub â€” real in-era, rare, and prized (which is exactly
         // why the thieves wear it).
         //
-        // (Metal armor color comes from ORE — CraftResource, era-correct —
+        // (Metal armor color comes from ORE â€” CraftResource, era-correct â€”
         // and horses keep RandomNeutralHue: that's a natural coat, not dye.)
 
         private static bool IsHighTier(BotSkillTier t) => (int)t >= (int)BotSkillTier.Expert;
 
         private const int TrueBlack = 0x0001; // holiday black dye tub, 1998
 
-        // Muted working-clothes tones — the greys, browns and faded shades
+        // Muted working-clothes tones â€” the greys, browns and faded shades
         // from the drab end of the dye tub. Replaces RandomNeutralHue on
         // clothing (that helper's 1801+ band isn't tub-reachable in era).
         private static int DrabHue() => Utility.Random(8) switch
@@ -1894,7 +1616,7 @@ namespace Server.CustomBots
             _ => 0x0035, // dusty orange
         };
 
-        // Rich, saturated colors for high-tier gear — the DEEP end of the
+        // Rich, saturated colors for high-tier gear â€” the DEEP end of the
         // tub's color families.
         private static int RichHue() => Utility.Random(8) switch
         {
@@ -1908,7 +1630,7 @@ namespace Server.CustomBots
             _ => 0x02D8, // teal
         };
 
-        // Wider palette including pastels — for hats, cloaks, sashes,
+        // Wider palette including pastels â€” for hats, cloaks, sashes,
         // things people use for self-expression. All tub-reachable.
         private static int PaletteHue() => Utility.Random(20) switch
         {
@@ -1928,13 +1650,13 @@ namespace Server.CustomBots
             13 => 0x023E, // bright cyan
             14 => 0x011D, // hot pink
             15 => 0x0386, // sky blue
-            16 => TrueBlack, // the 1998 black — rare flex
+            16 => TrueBlack, // the 1998 black â€” rare flex
             17 => 0x0026, // ash
             18 => 0x0023, // brown
             _  => 0x0037, // rust
         };
 
-        // Dark colors for thieves. True black leads — the era's most
+        // Dark colors for thieves. True black leads â€” the era's most
         // recognizable "up to no good" outfit.
         private static int DarkHue() => Utility.Random(6) switch
         {
@@ -1982,7 +1704,7 @@ namespace Server.CustomBots
         }
 
         // -------------------------------------------------------------------
-        // Reflection helpers — try to instantiate an item by type name.
+        // Reflection helpers â€” try to instantiate an item by type name.
         //
         // Two challenges in ModernUO:
         //   1. We can't predict which assembly a content class lives in.
@@ -1998,7 +1720,7 @@ namespace Server.CustomBots
         // Solution: search loaded assemblies for the type, then try ctors
         // in order: () -> (int) -> (int hue). Returns null on failure.
         // -------------------------------------------------------------------
-        // Both live in BotItemFactory now — the hawker's sale stock needs
+        // Both live in BotItemFactory now â€” the hawker's sale stock needs
         // exactly this, traps and all, and one copy of the Amount-vs-hue
         // rule is the only safe number of copies to have.
         private static Type FindType(string fullName) => BotItemFactory.FindType(fullName);

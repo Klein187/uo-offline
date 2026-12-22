@@ -58,18 +58,31 @@ namespace Server.CustomBots
 
         // Which NPC classes run a shop of this area type. Anything else
         // that is a BaseVendor standing inside the polygon is the fallback.
-        private static bool VendorFits(string areaType, BaseVendor v) => (areaType ?? "") switch
+        internal static bool VendorFits(string areaType, BaseVendor v) => (areaType ?? "") switch
         {
+            "VendorTavern"     => v is TavernKeeper,
             "VendorWeaponer"   => v is Weaponsmith,
-            "VendorSmith"      => v is Blacksmith or Armorer or Weaponsmith,
+            "VendorSmith"      => v is Blacksmith or Armorer or Weaponsmith or BlacksmithGuildmaster,
             "VendorMage"       => v is Mage or Scribe,
-            "VendorTailor"     => v is Tailor or Weaver,
+            "VendorTailor"     => v is Tailor or Weaver or Cobbler or Furtrader or Tanner,
             "VendorCarpenter"  => v is Carpenter,
             "VendorBowyer"     => v is Bowyer,
             "VendorAlchemist"  => v is Alchemist or Herbalist,
-            "VendorProvisioner"=> v is Provisioner or Baker or Butcher or Cook,
+            // DestinationTools groups these specialist shops under provisions.
+            "VendorProvisioner"=> v is Provisioner or Baker or Butcher or Cook or Farmer
+                                      or Jeweler or Tinker or Mapmaker or Scribe,
             _                  => true,
         };
+
+        private static Point3D? ServicePoint(PaintedZone area) =>
+            string.IsNullOrEmpty(area.LinkedDest) ? null : DestinationCatalog.GetByName(area.LinkedDest)?.Counter;
+
+        private static bool CanServe(BaseVendor vendor, Point3D tile) =>
+            Math.Abs(vendor.X - tile.X) <= 3 && Math.Abs(vendor.Y - tile.Y) <= 3 &&
+            Math.Abs(vendor.Z - tile.Z) < 16 && ZoneRegistry.MeshZoneAt(tile) != null &&
+            Walkable.TryFindStandZ(vendor.Map, tile.X, tile.Y, tile.Z, out var z) && z == tile.Z &&
+            vendor.Map.LineOfSight(new Point3D(tile.X, tile.Y, z + 14),
+                                   new Point3D(vendor.X, vendor.Y, vendor.Z + 14));
 
         // The vendor that serves this area: a matching class inside or
         // just outside the polygon first, else any vendor inside it.
@@ -78,6 +91,13 @@ namespace Server.CustomBots
             if (area == null || map == null)
             {
                 return null;
+            }
+            if (ServicePoint(area) is Point3D counter)
+            {
+                foreach (var m in map.GetMobilesInRange(counter, 3))
+                    if (m is BaseVendor clerk && !clerk.Deleted && clerk.Alive &&
+                        VendorFits(area.Type, clerk) && CanServe(clerk, counter))
+                        return clerk;
             }
             int half = Math.Max(area.MaxX - area.MinX, area.MaxY - area.MinY) / 2 + 4;
             var center = new Point3D(area.CenterX, area.CenterY, 0);
@@ -98,6 +118,9 @@ namespace Server.CustomBots
                     continue;
                 }
                 int d = Math.Max(Math.Abs(v.X - area.CenterX), Math.Abs(v.Y - area.CenterY));
+                // A roof and the sales floor can have identical XY. Prefer
+                // merchants on the shop floor, including selling guildmasters.
+                if (!area.ZCompatible(v.Z)) d += half * 2;
                 if (VendorFits(area.Type, v) && d < bestD)
                 {
                     bestD = d;
@@ -112,6 +135,32 @@ namespace Server.CustomBots
             return best ?? any;
         }
 
+        // A shop may overlap a smaller walkway. The selected mesh zone
+        // need not be the shop, but the tile must still be inside its outline.
+        public static Point3D? CounterTile(PaintedZone area, BaseVendor vendor)
+        {
+            if (ServicePoint(area) is Point3D counter && CanServe(vendor, counter))
+                return counter;
+            var map = vendor.Map;
+            var target = new Point3D(vendor.X, vendor.Y, vendor.Z + 14);
+            Point3D? best = null;
+            int score = int.MaxValue;
+            for (int x = vendor.X - 3; x <= vendor.X + 3; x++)
+            for (int y = vendor.Y - 3; y <= vendor.Y + 3; y++)
+            {
+                int distance = Math.Max(Math.Abs(x - vendor.X), Math.Abs(y - vendor.Y));
+                if (distance == 0 || !area.Contains(x, y) ||
+                    !Walkable.TryFindStandZ(map, x, y, vendor.Z, out int z) ||
+                    ZoneRegistry.MeshZoneAt(x, y, z) == null ||
+                    !map.LineOfSight(new Point3D(x, y, z + 14), target)) continue;
+                int cost = distance * 10 + Math.Abs(z - vendor.Z);
+                if (cost >= score) continue;
+                best = new Point3D(x, y, z);
+                score = cost;
+            }
+            return best;
+        }
+
         // -----------------------------------------------------------------
         // The purchase. Returns what was bought, or null for nothing.
         // -----------------------------------------------------------------
@@ -120,6 +169,13 @@ namespace Server.CustomBots
         {
             var pack = bot?.Backpack;
             if (pack == null || bot.Deleted || vendor == null || vendor.Deleted)
+            {
+                return null;
+            }
+
+            if (RedTerritory.IsRed(bot) && (!RedTerritory.Contains(bot.Location) ||
+                !RedTerritory.Contains(vendor.Location) || RedTerritory.IsUnderGuards(bot) ||
+                RedTerritory.IsUnderGuards(vendor)))
             {
                 return null;
             }
@@ -145,14 +201,19 @@ namespace Server.CustomBots
             var bought = new List<string>();
 
             // 1. Supplies the bot is short of, from this vendor's real shelf.
-            foreach (var (type, target) in BotSupplies.WantedStacks(bot))
+            foreach (var (type, target) in BotSupplies.ShoppingList(bot))
             {
                 var bi = infos.FirstOrDefault(i => i is GenericBuyInfo g && g.Type == type && i.Amount > 0);
                 if (bi == null)
                 {
                     continue;
                 }
-                int have = pack.GetAmount(type);
+                // A plain vendor pouch does not break paralysis.
+                if (type == typeof(Pouch))
+                {
+                    continue;
+                }
+                int have = BotSupplies.Count(pack, type);
                 int want = Math.Min(target - have, bi.Amount);
                 int price = Math.Max(1, bi.Price);
                 int canAfford = (gold - spent) / price;
@@ -161,22 +222,21 @@ namespace Server.CustomBots
                 {
                     continue;
                 }
-                if (bi.GetEntity() is not Item item)
+                int received = 0;
+                while (received < qty && bi.GetEntity() is Item item)
                 {
-                    continue;
+                    int amount = item.Stackable ? qty - received : 1;
+                    item.Amount = amount;
+                    if (!bot.PlaceInBackpack(item))
+                    {
+                        item.Delete();
+                        break;
+                    }
+                    received += amount;
+                    bi.Amount -= amount;
+                    spent += amount * price;
+                    bought.Add($"{amount} {Noun(item, bi)}");
                 }
-                if (item.Stackable)
-                {
-                    item.Amount = qty;
-                }
-                else
-                {
-                    qty = 1;
-                }
-                pack.DropItem(item);
-                bi.Amount -= qty;
-                spent += qty * price;
-                bought.Add($"{qty} {Noun(item, bi)}");
             }
 
             // 2. A better weapon, at a smith's.
@@ -190,16 +250,30 @@ namespace Server.CustomBots
                 }
             }
 
-            if (bought.Count == 0)
-            {
-                Console.WriteLine($"[vendor] {bot.Name} ({bot.Class}) looked at {vendor.Name}'s wares and bought nothing " +
-                                  $"({gold}gp in the purse, {infos.Length} item(s) on the shelf)");
-                return null;
-            }
-
             if (spent > 0)
             {
-                pack.ConsumeTotal(typeof(Gold), Math.Min(spent, gold));
+                pack.ConsumeTotal(typeof(Gold), spent);
+            }
+            if (area != null && Enum.TryParse<DestinationType>(area.Type, out var shop))
+            {
+                var listed = new HashSet<Type>();
+                foreach (var info in infos)
+                {
+                    if (info is GenericBuyInfo entry && entry.Type != typeof(Pouch))
+                    {
+                        listed.Add(entry.Type);
+                    }
+                }
+                int extra = BotSupplies.Buy(bot, shop, listed);
+                if (extra > 0)
+                {
+                    spent += extra;
+                    bought.Add("additional supplies");
+                }
+            }
+            if (bought.Count == 0)
+            {
+                return null;
             }
 
             string what = string.Join(", ", bought);

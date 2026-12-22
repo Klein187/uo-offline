@@ -91,6 +91,11 @@
           1423,
           1560
         ]
+      ],
+      "Counter": [
+        1423,
+        1550,
+        30
       ]
     },
     {
@@ -286,8 +291,8 @@
       "NearestWaypoint": "Britain West Bowyer",
       "Arrivals": [
         {
-          "X": 1477,
-          "Y": 1578,
+          "X": 1473,
+          "Y": 1582,
           "Z": 20,
           "Waypoints": [
             "Britain West Bowyer"
@@ -468,7 +473,7 @@
         {
           "X": 1497,
           "Y": 1612,
-          "Z": 10,
+          "Z": 20,
           "Waypoints": [
             "Britain Inn South Stairs"
           ]
@@ -513,7 +518,7 @@
         {
           "X": 1498,
           "Y": 1660,
-          "Z": 20,
+          "Z": 27,
           "Waypoints": [
             "Britain Alchemist East"
           ]
@@ -521,15 +526,15 @@
         {
           "X": 1504,
           "Y": 1658,
-          "Z": 20,
+          "Z": 27,
           "Waypoints": [
             "Britain Alchemist East"
           ]
         },
         {
           "X": 1499,
-          "Y": 1664,
-          "Z": 20,
+          "Y": 1663,
+          "Z": 27,
           "Waypoints": [
             "Britain Alchemist East"
           ]
@@ -741,7 +746,7 @@
         {
           "X": 1452,
           "Y": 1721,
-          "Z": 0,
+          "Z": 6,
           "Waypoints": [
             "WP 135"
           ]
@@ -749,7 +754,7 @@
         {
           "X": 1461,
           "Y": 1722,
-          "Z": 0,
+          "Z": 6,
           "Waypoints": [
             "britprov9 2"
           ]
@@ -1052,8 +1057,8 @@
       "NearestWaypoint": "WP 35",
       "Arrivals": [
         {
-          "X": 1392,
-          "Y": 1643,
+          "X": 1390,
+          "Y": 1656,
           "Z": 30,
           "Waypoints": [
             "WP 35",
@@ -1516,7 +1521,7 @@
       "Name": "Trinsic Smith",
       "X": 1895,
       "Y": 2653,
-      "Z": 30,
+      "Z": 10,
       "Type": "VendorSmith",
       "City": "Trinsic",
       "NearestWaypoint": "WP 221",
@@ -1524,7 +1529,7 @@
         {
           "X": 1897,
           "Y": 2650,
-          "Z": 0,
+          "Z": 10,
           "Waypoints": [
             "WP 221"
           ]
@@ -1593,7 +1598,7 @@
       "Name": "Bank 41",
       "X": 1899,
       "Y": 2688,
-      "Z": 0,
+      "Z": 10,
       "Type": "Bank",
       "City": "Trinsic",
       "NearestWaypoint": "WP 219",
@@ -1630,7 +1635,7 @@
       "Name": "Trinsic Smith 3",
       "X": 1934,
       "Y": 2771,
-      "Z": 30,
+      "Z": 10,
       "Type": "VendorSmith",
       "City": "Trinsic",
       "NearestWaypoint": "WP 182",
@@ -1675,33 +1680,51 @@
       "Name": "Trinsic Provisioner 10",
       "X": 1935,
       "Y": 2796,
-      "Z": 20,
-      "Type": "VendorProvisioner",
+      "Z": 0,
+      "Type": "VendorTavern",
       "City": "Trinsic",
       "NearestWaypoint": "WP 178",
       "Arrivals": [
         {
-          "X": 1928,
-          "Y": 2793,
+          "X": 1934,
+          "Y": 2796,
           "Z": 0,
           "Waypoints": [
             "WP 178"
           ]
         }
+      ],
+      "Polygon": [
+        [
+          1932,
+          2793
+        ],
+        [
+          1939,
+          2793
+        ],
+        [
+          1939,
+          2800
+        ],
+        [
+          1932,
+          2800
+        ]
       ]
     },
     {
       "Name": "Trinsic Tailor 6",
       "X": 1982,
       "Y": 2832,
-      "Z": 35,
+      "Z": 15,
       "Type": "VendorTailor",
       "City": "Trinsic",
       "NearestWaypoint": "WP 173",
       "Arrivals": [
         {
-          "X": 1988,
-          "Y": 2837,
+          "X": 1982,
+          "Y": 2839,
           "Z": 15,
           "Waypoints": [
             "WP 170"
@@ -1756,9 +1779,9 @@
       "NearestWaypoint": "WP 198",
       "Arrivals": [
         {
-          "X": 1986,
+          "X": 1990,
           "Y": 2867,
-          "Z": 10,
+          "Z": 20,
           "Waypoints": [
             "WP 198"
           ]
@@ -1775,8 +1798,8 @@
       "NearestWaypoint": "WP 199",
       "Arrivals": [
         {
-          "X": 1988,
-          "Y": 2885,
+          "X": 1991,
+          "Y": 2884,
           "Z": 5,
           "Waypoints": [
             "WP 199"
@@ -1788,7 +1811,7 @@
       "Name": "Dock 48",
       "X": 2072,
       "Y": 2856,
-      "Z": -15,
+      "Z": -2,
       "Type": "Dock",
       "City": "Trinsic",
       "NearestWaypoint": "WP 197",
@@ -1880,17 +1903,17 @@
       ],
       "Arrivals": [
         {
-          "X": 2088,
+          "X": 2087,
           "Y": 2850,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 990"
           ]
         },
         {
-          "X": 2088,
+          "X": 2087,
           "Y": 2861,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 990"
           ]
@@ -1898,15 +1921,15 @@
         {
           "X": 2072,
           "Y": 2848,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 990"
           ]
         },
         {
           "X": 2072,
-          "Y": 2865,
-          "Z": -15,
+          "Y": 2863,
+          "Z": -2,
           "Waypoints": [
             "WP 990"
           ]
@@ -2036,8 +2059,8 @@
       "NearestWaypoint": "WP 373",
       "Arrivals": [
         {
-          "X": 514,
-          "Y": 991,
+          "X": 516,
+          "Y": 986,
           "Z": 0,
           "Waypoints": [
             "WP 372"
@@ -2531,26 +2554,26 @@
       ],
       "Arrivals": [
         {
-          "X": 1499,
+          "X": 1497,
           "Y": 1747,
-          "Z": 0,
+          "Z": -2,
           "Waypoints": [
             "britdock2 1"
           ]
         },
         {
-          "X": 1491,
+          "X": 1490,
           "Y": 1754,
-          "Z": 0,
+          "Z": -2,
           "Waypoints": [
             "britdock2 1",
             "britdock2"
           ]
         },
         {
-          "X": 1501,
+          "X": 1499,
           "Y": 1761,
-          "Z": 0,
+          "Z": -2,
           "Waypoints": [
             "britdock2 1"
           ]
@@ -2566,8 +2589,8 @@
         },
         {
           "X": 1467,
-          "Y": 1773,
-          "Z": 0,
+          "Y": 1771,
+          "Z": -2,
           "Waypoints": [
             "britdock2"
           ]
@@ -2800,15 +2823,15 @@
       "Arrivals": [
         {
           "X": 1421,
-          "Y": 3857,
+          "Y": 3860,
           "Z": 0,
           "Waypoints": [
             "WP 974"
           ]
         },
         {
-          "X": 1418,
-          "Y": 3858,
+          "X": 1419,
+          "Y": 3860,
           "Z": 0,
           "Waypoints": [
             "WP 974"
@@ -2827,7 +2850,7 @@
       "Arrivals": [
         {
           "X": 1394,
-          "Y": 3714,
+          "Y": 3716,
           "Z": 0,
           "Waypoints": [
             "WP 939"
@@ -3037,16 +3060,16 @@
       "NearestWaypoint": "WP 432",
       "Arrivals": [
         {
-          "X": 631,
-          "Y": 2192,
+          "X": 635,
+          "Y": 2194,
           "Z": 0,
           "Waypoints": [
             "WP 432"
           ]
         },
         {
-          "X": 632,
-          "Y": 2197,
+          "X": 635,
+          "Y": 2196,
           "Z": 0,
           "Waypoints": [
             "WP 432"
@@ -3072,8 +3095,8 @@
     },
     {
       "Name": "Trinsic Forge",
-      "X": 1884,
-      "Y": 2645,
+      "X": 1885,
+      "Y": 2646,
       "Z": 0,
       "Type": "Forge",
       "City": "Trinsic",
@@ -3131,7 +3154,7 @@
           ]
         },
         {
-          "X": 2848,
+          "X": 2847,
           "Y": 797,
           "Z": 0,
           "Waypoints": [
@@ -3733,8 +3756,8 @@
       "NearestWaypoint": "WP 897",
       "Arrivals": [
         {
-          "X": 608,
-          "Y": 2178,
+          "X": 604,
+          "Y": 2180,
           "Z": 0,
           "Waypoints": [
             "WP 436"
@@ -4179,7 +4202,7 @@
       "Name": "Dock 93",
       "X": 661,
       "Y": 2236,
-      "Z": -15,
+      "Z": -2,
       "Type": "Dock",
       "City": "Skara Brae",
       "NearestWaypoint": "WP 435",
@@ -4269,15 +4292,15 @@
         {
           "X": 660,
           "Y": 2224,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 906"
           ]
         },
         {
           "X": 660,
-          "Y": 2248,
-          "Z": -15,
+          "Y": 2247,
+          "Z": -2,
           "Waypoints": [
             "WP 906"
           ]
@@ -4285,15 +4308,15 @@
         {
           "X": 669,
           "Y": 2233,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 906"
           ]
         },
         {
           "X": 671,
-          "Y": 2239,
-          "Z": -15,
+          "Y": 2238,
+          "Z": -2,
           "Waypoints": [
             "WP 906"
           ]
@@ -4301,23 +4324,23 @@
         {
           "X": 678,
           "Y": 2224,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 906"
           ]
         },
         {
           "X": 680,
-          "Y": 2248,
-          "Z": -15,
+          "Y": 2247,
+          "Z": -2,
           "Waypoints": [
             "WP 906"
           ]
         },
         {
           "X": 653,
-          "Y": 2239,
-          "Z": -15,
+          "Y": 2238,
+          "Z": -2,
           "Waypoints": [
             "WP 906"
           ]
@@ -4325,7 +4348,7 @@
         {
           "X": 652,
           "Y": 2233,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 435",
             "WP 906"
@@ -4378,7 +4401,7 @@
       "Name": "Dock 95",
       "X": 1512,
       "Y": 3990,
-      "Z": -15,
+      "Z": -2,
       "Type": "Dock",
       "City": "Jhelom",
       "NearestWaypoint": "WP 965",
@@ -4436,15 +4459,15 @@
         {
           "X": 1504,
           "Y": 3983,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 965"
           ]
         },
         {
           "X": 1504,
-          "Y": 3998,
-          "Z": -15,
+          "Y": 3997,
+          "Z": -2,
           "Waypoints": [
             "WP 965"
           ]
@@ -4452,15 +4475,15 @@
         {
           "X": 1521,
           "Y": 3980,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 965"
           ]
         },
         {
-          "X": 1523,
+          "X": 1522,
           "Y": 3990,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 965"
           ]
@@ -4468,7 +4491,7 @@
         {
           "X": 1521,
           "Y": 4000,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 965"
           ]
@@ -4546,8 +4569,8 @@
       "NearestWaypoint": "WP 925",
       "Arrivals": [
         {
-          "X": 1401,
-          "Y": 3811,
+          "X": 1397,
+          "Y": 3808,
           "Z": 0,
           "Waypoints": [
             "WP 922"
@@ -4996,8 +5019,8 @@
       "NearestWaypoint": "WP 978",
       "Arrivals": [
         {
-          "X": 1438,
-          "Y": 3796,
+          "X": 1442,
+          "Y": 3803,
           "Z": 0,
           "Waypoints": [
             "WP 978"
@@ -5284,9 +5307,9 @@
       "NearestWaypoint": "WP 931",
       "Arrivals": [
         {
-          "X": 1390,
-          "Y": 3773,
-          "Z": 0,
+          "X": 1383,
+          "Y": 3776,
+          "Z": -20,
           "Waypoints": [
             "WP 982"
           ]
@@ -5799,7 +5822,7 @@
       "Name": "Dock 114",
       "X": 1503,
       "Y": 3695,
-      "Z": -15,
+      "Z": -2,
       "Type": "Dock",
       "City": "Jhelom",
       "NearestWaypoint": "WP 907",
@@ -5857,23 +5880,23 @@
         {
           "X": 1504,
           "Y": 3679,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 907"
           ]
         },
         {
-          "X": 1507,
+          "X": 1506,
           "Y": 3683,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 907"
           ]
         },
         {
-          "X": 1507,
+          "X": 1506,
           "Y": 3697,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 907",
             "WP 908"
@@ -5882,7 +5905,7 @@
         {
           "X": 1515,
           "Y": 3707,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 908"
           ]
@@ -5890,15 +5913,15 @@
         {
           "X": 1506,
           "Y": 3711,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 908"
           ]
         },
         {
-          "X": 1506,
+          "X": 1505,
           "Y": 3693,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 907",
             "WP 908"
@@ -5910,7 +5933,7 @@
       "Name": "Dock 115",
       "X": 1371,
       "Y": 3900,
-      "Z": -15,
+      "Z": -2,
       "Type": "Dock",
       "City": "Jhelom",
       "NearestWaypoint": "WP 947",
@@ -5988,31 +6011,31 @@
         {
           "X": 1381,
           "Y": 3917,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 989"
           ]
         },
         {
           "X": 1366,
-          "Y": 3918,
-          "Z": -15,
+          "Y": 3917,
+          "Z": -2,
           "Waypoints": [
             "WP 989"
           ]
         },
         {
-          "X": 1376,
+          "X": 1375,
           "Y": 3909,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 989"
           ]
         },
         {
-          "X": 1376,
+          "X": 1375,
           "Y": 3895,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 947",
             "WP 989"
@@ -6021,15 +6044,15 @@
         {
           "X": 1363,
           "Y": 3901,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 989"
           ]
         },
         {
-          "X": 1369,
+          "X": 1370,
           "Y": 3894,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 947",
             "WP 989"
@@ -6078,7 +6101,7 @@
       "Name": "Dock 117",
       "X": 3674,
       "Y": 2291,
-      "Z": -5,
+      "Z": -2,
       "Type": "Dock",
       "City": "Magincia",
       "NearestWaypoint": "WP 1240",
@@ -6190,9 +6213,9 @@
           ]
         },
         {
-          "X": 3695,
+          "X": 3694,
           "Y": 2295,
-          "Z": -5,
+          "Z": -2,
           "Waypoints": [
             "magdock"
           ]
@@ -6215,16 +6238,16 @@
         },
         {
           "X": 3668,
-          "Y": 2300,
-          "Z": -5,
+          "Y": 2299,
+          "Z": -2,
           "Waypoints": [
             "magdock"
           ]
         },
         {
           "X": 3680,
-          "Y": 2300,
-          "Z": -5,
+          "Y": 2299,
+          "Z": -2,
           "Waypoints": [
             "magdock"
           ]
@@ -6235,7 +6258,7 @@
       "Name": "Dock 118",
       "X": 3648,
       "Y": 2666,
-      "Z": -15,
+      "Z": -2,
       "Type": "Dock",
       "City": "Magincia",
       "NearestWaypoint": "WP 1036",
@@ -6313,23 +6336,23 @@
         {
           "X": 3671,
           "Y": 2664,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 1038"
           ]
         },
         {
           "X": 3662,
-          "Y": 2684,
-          "Z": -15,
+          "Y": 2683,
+          "Z": -2,
           "Waypoints": [
             "WP 1038"
           ]
         },
         {
           "X": 3648,
-          "Y": 2684,
-          "Z": -15,
+          "Y": 2683,
+          "Z": -2,
           "Waypoints": [
             "WP 1036"
           ]
@@ -6337,15 +6360,15 @@
         {
           "X": 3640,
           "Y": 2664,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 1036"
           ]
         },
         {
-          "X": 3616,
+          "X": 3622,
           "Y": 2655,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 1037"
           ]
@@ -6933,7 +6956,7 @@
       "Arrivals": [
         {
           "X": 2845,
-          "Y": 887,
+          "Y": 886,
           "Z": 0,
           "Waypoints": [
             "WP 749"
@@ -7128,7 +7151,7 @@
       "Name": "Dock 130",
       "X": 3030,
       "Y": 829,
-      "Z": -15,
+      "Z": -2,
       "Type": "Dock",
       "City": "Vesper",
       "NearestWaypoint": "WP 779",
@@ -7216,25 +7239,25 @@
       ],
       "Arrivals": [
         {
-          "X": 3047,
+          "X": 3046,
           "Y": 821,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 779"
           ]
         },
         {
-          "X": 3047,
+          "X": 3046,
           "Y": 834,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 779"
           ]
         },
         {
           "X": 3029,
-          "Y": 841,
-          "Z": -15,
+          "Y": 839,
+          "Z": -2,
           "Waypoints": [
             "WP 779"
           ]
@@ -7242,7 +7265,7 @@
         {
           "X": 3031,
           "Y": 816,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 779"
           ]
@@ -7250,15 +7273,15 @@
         {
           "X": 3022,
           "Y": 825,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 779"
           ]
         },
         {
           "X": 3022,
-          "Y": 832,
-          "Z": -15,
+          "Y": 830,
+          "Z": -2,
           "Waypoints": [
             "WP 779"
           ]
@@ -7549,7 +7572,11 @@
             "WP 1310"
           ]
         }
-      ]
+      ],
+      "TargetX": 5521,
+      "TargetY": 673,
+      "TargetZ": 27,
+      "TargetLevel": 1
     },
     {
       "Name": "Despise lvl1c Exit Ascend",
@@ -7570,7 +7597,11 @@
             "WP 1307"
           ]
         }
-      ]
+      ],
+      "TargetX": 1296,
+      "TargetY": 1081,
+      "TargetZ": 0,
+      "TargetLevel": 0
     },
     {
       "Name": "Despise lvl1 Ascend to L1c",
@@ -7592,7 +7623,11 @@
             "WP 1310"
           ]
         }
-      ]
+      ],
+      "TargetX": 5573,
+      "TargetY": 633,
+      "TargetZ": 22,
+      "TargetLevel": 1
     },
     {
       "Name": "Despise lvl1 L1 Room",
@@ -7638,7 +7673,11 @@
             "WP 570"
           ]
         }
-      ]
+      ],
+      "TargetX": 5588,
+      "TargetY": 631,
+      "TargetZ": 30,
+      "TargetLevel": 1
     },
     {
       "Name": "Despise lvl1 spiderl L1 Room",
@@ -7956,13 +7995,13 @@
       "Name": "Justice Shrine",
       "X": 1300,
       "Y": 634,
-      "Z": 0,
+      "Z": 16,
       "Type": "Shrine",
       "City": "Britain",
       "NearestWaypoint": "Justice Trail 41",
       "ArrivalX": 1300,
       "ArrivalY": 634,
-      "ArrivalZ": 0
+      "ArrivalZ": 16
     },
     {
       "Name": "Honor Shrine",
@@ -8394,6 +8433,9 @@
     },
     {
       "Name": "Destard lvl2 Room 1",
+      "ArrivalX": 5142,
+      "ArrivalY": 800,
+      "ArrivalZ": 7,
       "X": 5139,
       "Y": 797,
       "Z": 0,
@@ -9803,7 +9845,7 @@
       "Z": 0,
       "Type": "DungeonRoom",
       "City": "",
-      "NearestWaypoint": "Hythloth L8 WP 1",
+      "NearestWaypoint": "Hythloth L1 passage 27",
       "Dungeon": "Hythloth lvl8",
       "Level": 8
     },
@@ -9830,7 +9872,7 @@
           ]
         }
       ],
-      "TargetX": 5394,
+      "TargetX": 5395,
       "TargetY": 127,
       "TargetZ": 0,
       "TargetLevel": 1
@@ -9886,7 +9928,7 @@
           ]
         }
       ],
-      "TargetX": 5242,
+      "TargetX": 5243,
       "TargetY": 1007,
       "TargetZ": 0,
       "TargetLevel": 1
@@ -9942,7 +9984,7 @@
           ]
         }
       ],
-      "TargetX": 5824,
+      "TargetX": 5825,
       "TargetY": 631,
       "TargetZ": 5,
       "TargetLevel": 1
@@ -9970,7 +10012,7 @@
           ]
         }
       ],
-      "TargetX": 5455,
+      "TargetX": 5456,
       "TargetY": 1864,
       "TargetZ": 0,
       "TargetLevel": 1
@@ -10054,7 +10096,7 @@
           ]
         }
       ],
-      "TargetX": 5187,
+      "TargetX": 5188,
       "TargetY": 639,
       "TargetZ": 0,
       "TargetLevel": 1
@@ -10084,7 +10126,7 @@
       ],
       "TargetX": 5905,
       "TargetY": 16,
-      "TargetZ": 44,
+      "TargetZ": 64,
       "TargetLevel": 1
     },
     {
@@ -10110,7 +10152,7 @@
           ]
         }
       ],
-      "TargetX": 5142,
+      "TargetX": 5144,
       "TargetY": 798,
       "TargetZ": 17,
       "TargetLevel": 2
@@ -10130,8 +10172,8 @@
       "ArrivalZ": 0,
       "Arrivals": [
         {
-          "X": 5133,
-          "Y": 1945,
+          "X": 5134,
+          "Y": 1946,
           "Z": 0,
           "Waypoints": [
             "Orc Cave L1 WP 1"
@@ -10167,7 +10209,7 @@
         }
       ],
       "TargetX": 5152,
-      "TargetY": 808,
+      "TargetY": 810,
       "TargetZ": -19,
       "TargetLevel": 2
     },
@@ -10306,7 +10348,7 @@
           ]
         }
       ],
-      "TargetX": 5129,
+      "TargetX": 5131,
       "TargetY": 908,
       "TargetZ": -23,
       "TargetLevel": 1
@@ -10363,7 +10405,7 @@
         }
       ],
       "TargetX": 5134,
-      "TargetY": 984,
+      "TargetY": 986,
       "TargetZ": 17,
       "TargetLevel": 1
     },
@@ -10418,7 +10460,7 @@
           ]
         }
       ],
-      "TargetX": 4110,
+      "TargetX": 4111,
       "TargetY": 430,
       "TargetZ": 5,
       "TargetLevel": 0
@@ -10446,7 +10488,7 @@
           ]
         }
       ],
-      "TargetX": 5304,
+      "TargetX": 5305,
       "TargetY": 533,
       "TargetZ": 2,
       "TargetLevel": 5
@@ -10474,7 +10516,7 @@
           ]
         }
       ],
-      "TargetX": 5305,
+      "TargetX": 5306,
       "TargetY": 651,
       "TargetZ": 7,
       "TargetLevel": 6
@@ -10502,7 +10544,7 @@
           ]
         }
       ],
-      "TargetX": 1175,
+      "TargetX": 1176,
       "TargetY": 2635,
       "TargetZ": 0,
       "TargetLevel": 0
@@ -10586,7 +10628,7 @@
           ]
         }
       ],
-      "TargetX": 5216,
+      "TargetX": 5217,
       "TargetY": 585,
       "TargetZ": -8,
       "TargetLevel": 3
@@ -10614,7 +10656,7 @@
           ]
         }
       ],
-      "TargetX": 5218,
+      "TargetX": 5219,
       "TargetY": 760,
       "TargetZ": -23,
       "TargetLevel": 2
@@ -10754,7 +10796,7 @@
           ]
         }
       ],
-      "TargetX": 512,
+      "TargetX": 513,
       "TargetY": 1559,
       "TargetZ": 0,
       "TargetLevel": 0
@@ -10783,7 +10825,7 @@
         }
       ],
       "TargetX": 5387,
-      "TargetY": 755,
+      "TargetY": 756,
       "TargetZ": -3,
       "TargetLevel": 2
     },
@@ -10838,7 +10880,7 @@
           ]
         }
       ],
-      "TargetX": 2498,
+      "TargetX": 2499,
       "TargetY": 916,
       "TargetZ": 0,
       "TargetLevel": 0
@@ -10867,7 +10909,7 @@
         }
       ],
       "TargetX": 5593,
-      "TargetY": 1840,
+      "TargetY": 1841,
       "TargetZ": -3,
       "TargetLevel": 5
     },
@@ -10888,7 +10930,7 @@
         {
           "X": 5490,
           "Y": 19,
-          "Z": -30,
+          "Z": -25,
           "Waypoints": [
             "Shame L1 WP 3"
           ]
@@ -10923,7 +10965,7 @@
         }
       ],
       "TargetX": 5574,
-      "TargetY": 628,
+      "TargetY": 629,
       "TargetZ": 37,
       "TargetLevel": 1
     },
@@ -11130,7 +11172,7 @@
       "Z": 5,
       "Type": "DungeonDescend",
       "City": "",
-      "NearestWaypoint": "Shame L3 WP 22",
+      "NearestWaypoint": "Shame L3 isolated platform",
       "Dungeon": "Shame lvl3b",
       "Level": 3,
       "ArrivalX": 5538,
@@ -11141,7 +11183,9 @@
           "X": 5538,
           "Y": 170,
           "Z": 5,
-          "Waypoints": []
+          "Waypoints": [
+            "Shame L3 isolated platform"
+          ]
         }
       ],
       "TargetX": 5517,
@@ -11200,7 +11244,7 @@
           ]
         }
       ],
-      "TargetX": 5556,
+      "TargetX": 5557,
       "TargetY": 1825,
       "TargetZ": -3,
       "TargetLevel": 4
@@ -11228,7 +11272,7 @@
           ]
         }
       ],
-      "TargetX": 5551,
+      "TargetX": 5552,
       "TargetY": 1806,
       "TargetZ": 7,
       "TargetLevel": 3
@@ -11312,7 +11356,7 @@
           ]
         }
       ],
-      "TargetX": 6012,
+      "TargetX": 6013,
       "TargetY": 3786,
       "TargetZ": 25,
       "TargetLevel": 0
@@ -11342,7 +11386,7 @@
         }
       ],
       "TargetX": 5503,
-      "TargetY": 569,
+      "TargetY": 570,
       "TargetZ": 51,
       "TargetLevel": 2
     },
@@ -11370,7 +11414,7 @@
         }
       ],
       "TargetX": 5467,
-      "TargetY": 1804,
+      "TargetY": 1805,
       "TargetZ": 7,
       "TargetLevel": 2
     },
@@ -11585,7 +11629,7 @@
       "ArrivalZ": 0,
       "Arrivals": [
         {
-          "X": 5699,
+          "X": 5698,
           "Y": 662,
           "Z": 0,
           "Waypoints": [
@@ -11622,7 +11666,7 @@
         }
       ],
       "TargetX": 5705,
-      "TargetY": 305,
+      "TargetY": 306,
       "TargetZ": 7,
       "TargetLevel": 2
     },
@@ -11641,8 +11685,8 @@
       "ArrivalZ": 0,
       "Arrivals": [
         {
-          "X": 5698,
-          "Y": 632,
+          "X": 5705,
+          "Y": 625,
           "Z": 0,
           "Waypoints": [
             "Wrong L2 WP 3 B"
@@ -11678,7 +11722,7 @@
         }
       ],
       "TargetX": 5705,
-      "TargetY": 146,
+      "TargetY": 147,
       "TargetZ": -45,
       "TargetLevel": 1
     },
@@ -11733,7 +11777,7 @@
           ]
         }
       ],
-      "TargetX": 5701,
+      "TargetX": 5702,
       "TargetY": 1319,
       "TargetZ": 13,
       "TargetLevel": 2
@@ -11762,7 +11806,7 @@
         }
       ],
       "TargetX": 5758,
-      "TargetY": 2907,
+      "TargetY": 2908,
       "TargetZ": 15,
       "TargetLevel": 0
     },
@@ -11789,7 +11833,7 @@
           ]
         }
       ],
-      "TargetX": 2041,
+      "TargetX": 2043,
       "TargetY": 215,
       "TargetZ": 14,
       "TargetLevel": 0
@@ -11801,7 +11845,7 @@
       "Z": 0,
       "Type": "DungeonDescend",
       "City": "",
-      "NearestWaypoint": "Wrong L1 WP 4",
+      "NearestWaypoint": "Wrong L1 WP 35",
       "Dungeon": "Wrong lvl1",
       "Level": 1,
       "ArrivalX": 5829,
@@ -11813,7 +11857,6 @@
           "Y": 593,
           "Z": 0,
           "Waypoints": [
-            "Wrong L1 WP 4",
             "Wrong L1 WP 35"
           ]
         }
@@ -11846,7 +11889,7 @@
           ]
         }
       ],
-      "TargetX": 5849,
+      "TargetX": 5851,
       "TargetY": 238,
       "TargetZ": -25,
       "TargetLevel": 1
@@ -11874,9 +11917,9 @@
           ]
         }
       ],
-      "TargetX": 5831,
+      "TargetX": 5833,
       "TargetY": 324,
-      "TargetZ": 27,
+      "TargetZ": 28,
       "TargetLevel": 2
     },
     {
@@ -12212,7 +12255,7 @@
       ],
       "TargetX": 6040,
       "TargetY": 194,
-      "TargetZ": 12,
+      "TargetZ": 16,
       "TargetLevel": 3
     },
     {
@@ -12238,9 +12281,9 @@
           ]
         }
       ],
-      "TargetX": 5918,
-      "TargetY": 168,
-      "TargetZ": 22,
+      "TargetX": 5923,
+      "TargetY": 169,
+      "TargetZ": 1,
       "TargetLevel": 2
     },
     {
@@ -12303,7 +12346,7 @@
       "Name": "Dagger Landing",
       "X": 4213,
       "Y": 541,
-      "Z": 0,
+      "Z": 36,
       "Type": "Dock",
       "City": "Dagger Isle",
       "NearestWaypoint": "Dagger Trail 1",
@@ -12311,7 +12354,7 @@
         {
           "X": 4213,
           "Y": 541,
-          "Z": 0,
+          "Z": 36,
           "Waypoints": [
             "Dagger Trail 1"
           ]
@@ -12322,7 +12365,7 @@
       "Name": "Trinsic South Pier",
       "X": 2072,
       "Y": 2848,
-      "Z": -15,
+      "Z": -2,
       "Type": "Dock",
       "City": "Trinsic",
       "NearestWaypoint": "WP 197",
@@ -12330,7 +12373,7 @@
         {
           "X": 2072,
           "Y": 2848,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 197"
           ]
@@ -12475,7 +12518,7 @@
       "Z": 42,
       "Type": "DungeonAscend",
       "City": "",
-      "NearestWaypoint": "Fire L1 WP 8 B",
+      "NearestWaypoint": "Fire L1 south exit passage",
       "Dungeon": "Fire lvl1",
       "Level": 1,
       "ArrivalX": 5900,
@@ -12487,7 +12530,7 @@
           "Y": 1411,
           "Z": 42,
           "Waypoints": [
-            "Fire L1 WP 8 B"
+            "Fire L1 south exit passage"
           ]
         }
       ],
@@ -12500,7 +12543,7 @@
       "Name": "MiningSpot 418",
       "X": 2569,
       "Y": 486,
-      "Z": 49,
+      "Z": 0,
       "Type": "MiningSpot",
       "City": "Minoc",
       "NearestWaypoint": "WP 1224",
@@ -12566,7 +12609,7 @@
         {
           "X": 2566,
           "Y": 488,
-          "Z": 70,
+          "Z": 0,
           "Waypoints": [
             "WP 1370",
             "WP 1369"
@@ -13023,7 +13066,8 @@
             "WP 868"
           ]
         }
-      ]
+      ],
+      "EnsureTrainer": true
     },
     {
       "Name": "Yew Stables",
@@ -13045,16 +13089,17 @@
             "WP 398"
           ]
         }
-      ]
+      ],
+      "EnsureTrainer": true
     },
     {
       "Name": "MiningSpot 448",
       "X": 1256,
       "Y": 1239,
-      "Z": 56,
+      "Z": 0,
       "Type": "MiningSpot",
       "City": "Britain",
-      "NearestWaypoint": "WP 542",
+      "NearestWaypoint": "WP 1409",
       "Polygon": [
         [
           1224,
@@ -13157,7 +13202,7 @@
         {
           "X": 1239,
           "Y": 1249,
-          "Z": 43,
+          "Z": 0,
           "Waypoints": [
             "WP 1409"
           ]
@@ -13165,7 +13210,7 @@
         {
           "X": 1251,
           "Y": 1243,
-          "Z": 42,
+          "Z": 0,
           "Waypoints": [
             "WP 1409"
           ]
@@ -13173,7 +13218,7 @@
         {
           "X": 1265,
           "Y": 1223,
-          "Z": 48,
+          "Z": 0,
           "Waypoints": [
             "WP 1409"
           ]
@@ -13639,7 +13684,7 @@
     {
       "Name": "Magincia Bank",
       "X": 3696,
-      "Y": 2511,
+      "Y": 2510,
       "Z": 0,
       "Type": "Bank",
       "City": "Magincia",
@@ -13739,8 +13784,8 @@
       "NearestWaypoint": "WP 1040",
       "Arrivals": [
         {
-          "X": 3714,
-          "Y": 2653,
+          "X": 3709,
+          "Y": 2649,
           "Z": 20,
           "Waypoints": [
             "WP 1042"
@@ -14614,7 +14659,7 @@
       "Name": "Dock 469",
       "X": 4406,
       "Y": 1034,
-      "Z": -15,
+      "Z": -2,
       "Type": "Dock",
       "City": "Moonglow",
       "NearestWaypoint": "WP 1142",
@@ -14692,7 +14737,7 @@
         {
           "X": 4417,
           "Y": 1025,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 1144"
           ]
@@ -14700,7 +14745,7 @@
         {
           "X": 4409,
           "Y": 1037,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 1142"
           ]
@@ -14708,7 +14753,7 @@
         {
           "X": 4397,
           "Y": 1032,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 1143"
           ]
@@ -14716,7 +14761,7 @@
         {
           "X": 4385,
           "Y": 1026,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 1143"
           ]
@@ -14724,7 +14769,7 @@
         {
           "X": 4393,
           "Y": 1038,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 1143"
           ]
@@ -14732,7 +14777,7 @@
         {
           "X": 4429,
           "Y": 1026,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 1144"
           ]
@@ -14740,7 +14785,7 @@
         {
           "X": 4421,
           "Y": 1035,
-          "Z": -15,
+          "Z": -2,
           "Waypoints": [
             "WP 1144"
           ]
@@ -14751,7 +14796,7 @@
       "Name": "Moonglow Alchemist 3",
       "X": 4448,
       "Y": 1090,
-      "Z": 20,
+      "Z": 0,
       "Type": "VendorAlchemist",
       "City": "Moonglow",
       "NearestWaypoint": "WP 1069",
@@ -15064,8 +15109,8 @@
       "NearestWaypoint": "WP 1013",
       "Arrivals": [
         {
-          "X": 2682,
-          "Y": 2237,
+          "X": 2681,
+          "Y": 2240,
           "Z": 2,
           "Waypoints": [
             "WP 1013"
@@ -15362,7 +15407,11 @@
             "Fire L2 WP 1 B"
           ]
         }
-      ]
+      ],
+      "TargetX": 5786,
+      "TargetY": 1336,
+      "TargetZ": -8,
+      "TargetLevel": 1
     },
     {
       "Name": "Hythloth lvl2 Descend to L6",
@@ -15383,7 +15432,11 @@
             "Hythloth L2 WP 5"
           ]
         }
-      ]
+      ],
+      "TargetX": 6083,
+      "TargetY": 144,
+      "TargetZ": -20,
+      "TargetLevel": 6
     },
     {
       "Name": "Hythloth lvl3 Descend to L4",
@@ -15404,13 +15457,17 @@
             "Hythloth L3 WP 2"
           ]
         }
-      ]
+      ],
+      "TargetX": 6050,
+      "TargetY": 227,
+      "TargetZ": 44,
+      "TargetLevel": 4
     },
     {
       "Name": "Hythloth lvl3 Descend to L5",
       "X": 6040,
       "Y": 194,
-      "Z": 12,
+      "Z": 16,
       "Type": "DungeonDescend",
       "City": "",
       "NearestWaypoint": "Hythloth L3 WP 1",
@@ -15420,24 +15477,32 @@
         {
           "X": 6040,
           "Y": 194,
-          "Z": 12,
+          "Z": 16,
           "Waypoints": [
             "Hythloth L3 WP 1"
           ]
         }
-      ]
+      ],
+      "TargetX": 6059,
+      "TargetY": 90,
+      "TargetZ": 24,
+      "TargetLevel": 5
     },
     {
       "Name": "Hythloth lvl1 Descend to L2",
-      "X": 5906,
+      "X": 5905,
       "Y": 97,
       "Z": 0,
       "Type": "DungeonDescend",
       "City": "",
-      "NearestWaypoint": "Hythloth L8 WP 1",
+      "NearestWaypoint": "Hythloth L1 passage 26",
       "Dungeon": "Hythloth lvl1",
       "Level": 1,
-      "Arrivals": []
+      "Arrivals": [],
+      "TargetX": 5977,
+      "TargetY": 169,
+      "TargetZ": 0,
+      "TargetLevel": 2
     },
     {
       "Name": "Orc Cave lvl2 Ascend to L1",
@@ -15458,7 +15523,11 @@
             "Orc Cave L2 WP 1"
           ]
         }
-      ]
+      ],
+      "TargetX": 5134,
+      "TargetY": 1947,
+      "TargetZ": 0,
+      "TargetLevel": 1
     },
     {
       "Name": "Orc Cave lvl2 Descend to L3",
@@ -15479,7 +15548,11 @@
             "Orc Cave L2 WP 4"
           ]
         }
-      ]
+      ],
+      "TargetX": 5272,
+      "TargetY": 2041,
+      "TargetZ": 4,
+      "TargetLevel": 3
     },
     {
       "Name": "Orc Cave lvl3 Ascend to L2",
@@ -15500,7 +15573,11 @@
             "Orc Cave L3 WP 1"
           ]
         }
-      ]
+      ],
+      "TargetX": 5363,
+      "TargetY": 1290,
+      "TargetZ": 4,
+      "TargetLevel": 2
     },
     {
       "Name": "Hythloth lvl1 Lizard Room",
@@ -15509,7 +15586,7 @@
       "Z": 44,
       "Type": "DungeonRoom",
       "City": "Moonglow",
-      "NearestWaypoint": "Hythloth L1 WP 1",
+      "NearestWaypoint": "Hythloth L1 passage 2",
       "Dungeon": "Hythloth lvl1",
       "Level": 1,
       "Arrivals": []
@@ -15521,7 +15598,7 @@
       "Z": 22,
       "Type": "DungeonRoom",
       "City": "Moonglow",
-      "NearestWaypoint": "Hythloth L1 WP 3",
+      "NearestWaypoint": "Hythloth L1 passage 5",
       "Dungeon": "Hythloth lvl1",
       "Level": 1,
       "Arrivals": [],
@@ -15551,7 +15628,7 @@
       "Z": 0,
       "Type": "DungeonRoom",
       "City": "Moonglow",
-      "NearestWaypoint": "Hythloth L1 WP 1",
+      "NearestWaypoint": "Hythloth L1 passage 7",
       "Dungeon": "Hythloth lvl1",
       "Level": 1,
       "Arrivals": [],
@@ -15597,7 +15674,7 @@
       "Z": 22,
       "Type": "DungeonRoom",
       "City": "Moonglow",
-      "NearestWaypoint": "Hythloth L5 WP 1",
+      "NearestWaypoint": "Hythloth L1 passage 11",
       "Dungeon": "Hythloth lvl1",
       "Level": 1,
       "Polygon": [
@@ -15642,7 +15719,7 @@
       "Z": 22,
       "Type": "DungeonRoom",
       "City": "Moonglow",
-      "NearestWaypoint": "Hythloth L5 WP 1",
+      "NearestWaypoint": "Hythloth L1 passage 12",
       "Dungeon": "Hythloth lvl1",
       "Level": 1,
       "Polygon": [
@@ -15687,7 +15764,7 @@
       "Z": 22,
       "Type": "DungeonRoom",
       "City": "Moonglow",
-      "NearestWaypoint": "Hythloth L8 WP 2",
+      "NearestWaypoint": "Hythloth L1 passage 20",
       "Dungeon": "Hythloth lvl1",
       "Level": 1,
       "Arrivals": []
@@ -15696,12 +15773,16 @@
       "Name": "Hythloth lvl1 Exit Ascend",
       "X": 5906,
       "Y": 16,
-      "Z": 44,
+      "Z": 64,
       "Type": "DungeonAscend",
       "City": "Moonglow",
-      "NearestWaypoint": "Shame L5 WP 80",
+      "NearestWaypoint": "Hythloth L1 passage 1",
       "Dungeon": "Hythloth lvl1",
-      "Level": 1
+      "Level": 1,
+      "TargetX": 4723,
+      "TargetY": 3813,
+      "TargetZ": 0,
+      "TargetLevel": 0
     },
     {
       "Name": "Hythloth lvl1 Lizardman Room",
@@ -15710,7 +15791,7 @@
       "Z": 0,
       "Type": "DungeonRoom",
       "City": "Moonglow",
-      "NearestWaypoint": "Hythloth L8 WP 2",
+      "NearestWaypoint": "Hythloth L1 passage 17",
       "Dungeon": "Hythloth lvl1",
       "Level": 1,
       "Arrivals": []
@@ -15821,7 +15902,7 @@
       "Z": 0,
       "Type": "DungeonRoom",
       "City": "Moonglow",
-      "NearestWaypoint": "Hythloth L2 WP 3 B",
+      "NearestWaypoint": "Hythloth L1 passage 14",
       "Polygon": [
         [
           5975,
@@ -16233,7 +16314,7 @@
       "Z": 0,
       "Type": "MiningSpot",
       "City": "Britain",
-      "NearestWaypoint": "WP 586",
+      "NearestWaypoint": "Britain mine trail 7",
       "Polygon": [
         [
           1620,

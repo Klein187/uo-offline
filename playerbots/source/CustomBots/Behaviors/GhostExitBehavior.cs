@@ -64,7 +64,7 @@ namespace Server.CustomBots
         private Point3D _padTile;
         private DateTime _padStartedAt;
         private static readonly TimeSpan PadTimeout = TimeSpan.FromSeconds(20);
-        private const int PadJumpDistance = 20;
+        private int _padStartSequence;
 
         // A move is one tile; anything bigger with no pad walk in flight is
         // a teleporter the ghost drifted onto by accident.
@@ -311,17 +311,17 @@ namespace Server.CustomBots
         {
             _padPending   = true;
             _padStepped   = false;
+            _padStartSequence = bot.WorldMoveSequence;
             _padTile      = pad;
             _padStartedAt = Core.Now;
-            BeginWalk(bot, pad, 0);
+            BeginWalk(bot, pad, 0, exactPad: true);
         }
 
         private void PadCheck(PlayerBot bot)
         {
-            int dist = Dist(bot.Location, _padTile);
-
-            // A whole floor away in one beat — the teleporter fired.
-            if (dist > PadJumpDistance)
+            // A relocation while approaching the stair requires landing
+            // resolution, even on a short hop or a change of elevation.
+            if (bot.WorldMoveSequence != _padStartSequence)
             {
                 ResolveLanding(bot);
                 return;
@@ -340,7 +340,7 @@ namespace Server.CustomBots
                     {
                         Console.WriteLine($"[death] {bot.Name}'s ghost was standing on the stair — stepping off and back on");
                         _padStartedAt = Core.Now;
-                        BeginWalk(bot, _padTile, 0);
+                        BeginWalk(bot, _padTile, 0, exactPad: true);
                         return;
                     }
                 }

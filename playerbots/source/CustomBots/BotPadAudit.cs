@@ -66,110 +66,79 @@ namespace Server.CustomBots
                         continue;
                     }
 
-                    checked_++;
-                    var pad = d.ArrivalPoint ?? d.Location;
-                    var spot = d.PickArrival();
-                    if (spot != null)
+                    // Crawlers steer at Location. Only entrances use the traveler's
+                    // arrival spots. Check each configured entrance deterministically.
+                    if (d.Type == DestinationType.DungeonEntrance && d.Arrivals.Count > 0)
                     {
-                        pad = spot.Point;
-                    }
-
-                    // ---- 1. the physical item ----
-                    Teleporter tele = null;
-                    foreach (var item in map.GetItemsInRange<Teleporter>(
-                                 new Point3D(pad.X, pad.Y, pad.Z), 1))
-                    {
-                        tele = item;
-                        if (item.X == pad.X && item.Y == pad.Y)
+                        foreach (var spot in d.Arrivals)
                         {
-                            break; // exact tile wins
+                            Check(d, spot.Point);
                         }
                     }
-
-                    if (tele == null)
+                    else
                     {
-                        findings.Add($"NO ITEM: '{d.Name}' — no Teleporter within 1 " +
-                                     $"of ({pad.X},{pad.Y},{pad.Z})");
-                        continue;
-                    }
-                    if (!tele.Active)
-                    {
-                        findings.Add($"INACTIVE: '{d.Name}' — Teleporter at " +
-                                     $"({tele.X},{tele.Y},{tele.Z}) is switched off");
-                        continue;
-                    }
-
-                    // ---- 2. destination cross-check ----
-                    if (d.Target.HasValue)
-                    {
-                        var t = d.Target.Value;
-                        int miss = Math.Max(Math.Abs(tele.PointDest.X - t.X),
-                                            Math.Abs(tele.PointDest.Y - t.Y));
-                        if (miss > 5)
-                        {
-                            findings.Add($"DEST MISMATCH: '{d.Name}' — item sends to " +
-                                         $"({tele.PointDest.X},{tele.PointDest.Y}) but record " +
-                                         $"says ({t.X},{t.Y})");
-                        }
-                    }
-
-                    // ---- 3. the probe walk ----
-                    // A pad on stairs fires from below but not from above:
-                    // try stepping on from EVERY standable neighbor before
-                    // declaring the pad unusable — one firing side is all a
-                    // walking bot needs.
-                    bool jumped = false;
-                    bool anyStart = false;
-                    var lastProbe = Point3D.Zero;
-                    foreach (var start in StepOffTiles(map, tele))
-                    {
-                        anyStart = true;
-                        probe.MoveToWorld(start, map);
-                        var dir = probe.GetDirectionTo(tele.Location);
-                        probe.Direction = dir;
-                        probe.Move(dir);
-                        lastProbe = probe.Location;
-                        // Fired = probe materialized at the item's dest.
-                        // Distance alone misses SHORT-HOP pads (Hythloth's
-                        // lava-gap shortcuts move you 4 tiles).
-                        if (Math.Max(Math.Abs(probe.X - tele.PointDest.X),
-                                     Math.Abs(probe.Y - tele.PointDest.Y)) <= 2 ||
-                            Math.Max(Math.Abs(probe.X - tele.X),
-                                     Math.Abs(probe.Y - tele.Y)) > 20)
-                        {
-                            jumped = true;
-                            break;
-                        }
-                    }
-
-                    if (!anyStart)
-                    {
-                        findings.Add($"NO APPROACH: '{d.Name}' — no standable tile " +
-                                     $"beside the pad at ({tele.X},{tele.Y},{tele.Z})");
-                        continue;
-                    }
-                    if (!jumped)
-                    {
-                        findings.Add($"PAD UNUSABLE: '{d.Name}' — no approach side " +
-                                     $"fires ({tele.X},{tele.Y},{tele.Z}); last probe " +
-                                     $"({lastProbe.X},{lastProbe.Y},{lastProbe.Z})");
-                        continue;
-                    }
-
-                    fired++;
-                    int off = Math.Max(Math.Abs(probe.X - tele.PointDest.X),
-                                       Math.Abs(probe.Y - tele.PointDest.Y));
-                    if (off > 5)
-                    {
-                        findings.Add($"ODD LANDING: '{d.Name}' — probe landed at " +
-                                     $"({probe.X},{probe.Y}) vs item dest " +
-                                     $"({tele.PointDest.X},{tele.PointDest.Y})");
+                        Check(d, d.Type == DestinationType.DungeonEntrance
+                            ? d.ArrivalPoint ?? d.Location : d.Location);
                     }
                 }
             }
             finally
             {
                 probe.Delete();
+            }
+
+            void Check(BotDestination d, Point3D pad)
+            {
+                checked_++;
+                Teleporter tele = null;
+                foreach (var item in map.GetItemsInRange<Teleporter>(pad, 0))
+                {
+                    if (item.Location != pad) continue;
+                    if (tele != null)
+                    {
+                        findings.Add($"DUPLICATE: '{d.Name}' at {pad}");
+                        return;
+                    }
+                    tele = item;
+                }
+
+                if (tele == null || !tele.Active)
+                {
+                    findings.Add($"{(tele == null ? "NO ITEM" : "INACTIVE")}: '{d.Name}' at {pad}");
+                    return;
+                }
+                if (tele.GetType() != typeof(Teleporter) || tele.Delay != TimeSpan.Zero ||
+                    (tele.MapDest != null && tele.MapDest != Map.Internal && tele.MapDest != map))
+                {
+                    findings.Add($"SPECIAL PAD: '{d.Name}' at {pad} requires separate testing");
+                    return;
+                }
+                if (d.Target != tele.PointDest)
+                {
+                    findings.Add($"DEST MISMATCH: '{d.Name}' at {pad} sends to {tele.PointDest}, expected {d.Target}");
+                }
+
+                bool anyStart = false;
+                foreach (var start in StepOffTiles(map, tele))
+                {
+                    if (start == tele.PointDest) continue;
+                    anyStart = true;
+                    probe.MoveToWorld(start, map);
+                    var dir = probe.GetDirectionTo(pad);
+                    probe.Direction = dir;
+                    probe.Move(dir);
+                    if (probe.Map == map && probe.Location == tele.PointDest)
+                    {
+                        fired++;
+                        if (!HasExit(probe, map))
+                        {
+                            string status = DungeonRegistry.IsBlockedLanding(d) ? "excluded from bot routes" : "check landing";
+                            findings.Add($"NO WALK-OFF: '{d.Name}' at {tele.PointDest} ({status})");
+                        }
+                        return;
+                    }
+                }
+                findings.Add($"{(anyStart ? "PAD UNUSABLE" : "NO APPROACH")}: '{d.Name}' at {pad}");
             }
 
             Console.WriteLine($"[AuditPads] {checked_} records checked, {fired} pads fired, " +
@@ -181,49 +150,55 @@ namespace Server.CustomBots
             return findings;
         }
 
-        // Every standable non-pad tile within 2 of the teleporter, one per
-        // (x,y), preferring the pad's own Z (dungeon floors are statics over
-        // bogus land Z � spawning at land Z puts the probe on the layer
-        // underneath, where it walks BENEATH the pad without firing it).
+        private static bool HasExit(PlayerMobile probe, Map map)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                var direction = (Direction)i;
+                if (!Server.Movement.Movement.CheckMovement(probe, direction, out int z)) continue;
+                int x = probe.X, y = probe.Y;
+                Server.Movement.Movement.Offset(direction, ref x, ref y);
+                bool anotherPad = false;
+                foreach (var pad in map.GetItemsInRange<Teleporter>(new Point3D(x, y, z), 0))
+                {
+                    if (pad.Active && (pad.Z == z || pad.Z + pad.ItemData.Height > z && z + 15 > pad.Z))
+                    {
+                        anotherPad = true;
+                        break;
+                    }
+                }
+                if (!anotherPad) return true;
+            }
+            return false;
+        }
+
+        // A single step must actually enter the tested tile. Sloped statics
+        // can have arbitrary elevations, including multiple floors at one XY.
         private static IEnumerable<Point3D> StepOffTiles(Map map, Teleporter tele)
         {
-            for (int r = 1; r <= 2; r++)
+            for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
             {
-                for (int dx = -r; dx <= r; dx++)
+                if (dx == 0 && dy == 0) continue;
+                int x = tele.X + dx, y = tele.Y + dy;
+                for (int offset = 0; offset <= 50; offset++)
                 {
-                    for (int dy = -r; dy <= r; dy++)
+                    int z = tele.Z + (offset % 2 == 0 ? offset / 2 : -(offset + 1) / 2);
+                    // This is a floor test. A creature occupying the only
+                    // approach must not hide it from the probe. The step
+                    // onto the pad still uses normal movement checks.
+                    if (!map.CanFit(x, y, z, 16, checkMobiles: false)) continue;
+                    var point = new Point3D(x, y, z);
+                    bool onPad = false;
+                    foreach (var other in map.GetItemsInRange<Teleporter>(point, 0))
                     {
-                        if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r)
+                        if (other.Active && Math.Abs(other.Z - z) < 4)
                         {
-                            continue;
-                        }
-                        int x = tele.X + dx;
-                        int y = tele.Y + dy;
-                        foreach (int z in new[]
-                                 {
-                                     tele.Z, tele.Z + 5, tele.Z - 5,
-                                     tele.Z + 10, tele.Z - 10,
-                                     map.GetAverageZ(x, y),
-                                 })
-                        {
-                            if (!map.CanSpawnMobile(x, y, z))
-                            {
-                                continue;
-                            }
-                            bool onPad = false;
-                            foreach (var other in map.GetItemsInRange<Teleporter>(
-                                         new Point3D(x, y, z), 0))
-                            {
-                                onPad = true;
-                                break;
-                            }
-                            if (!onPad)
-                            {
-                                yield return new Point3D(x, y, z);
-                            }
-                            break; // one Z per (x,y) is enough
+                            onPad = true;
+                            break;
                         }
                     }
+                    if (!onPad) yield return point;
                 }
             }
         }

@@ -225,35 +225,10 @@ namespace Server.CustomBots
                     why = "no vendor in the drawn area";
                     return null;
                 }
-                // The drawn tile nearest the vendor: the counter.
-                var v = stop.Vendor.Location;
-                Point3D? goal = null;
-                int bd = int.MaxValue;
-                for (int dx = -4; dx <= 4; dx++)
-                {
-                    for (int dy = -4; dy <= 4; dy++)
-                    {
-                        int d = Math.Max(Math.Abs(dx), Math.Abs(dy));
-                        if (d == 0 || d >= bd)
-                        {
-                            continue;
-                        }
-                        int x = v.X + dx, y = v.Y + dy;
-                        int z = map.GetAverageZ(x, y);
-                        foreach (var cz in new[] { v.Z, z })
-                        {
-                            if (ReferenceEquals(ZoneRegistry.MeshZoneAt(x, y, cz), area) &&
-                                map.CanFit(x, y, cz, 16, false, false))
-                            {
-                                goal = new Point3D(x, y, cz);
-                                bd = d;
-                                break;
-                            }
-                        }
-                    }
-                }
+                var goal = BotVendorPurchase.CounterTile(area, stop.Vendor);
                 if (goal == null)
                 {
+                    var v = stop.Vendor.Location;
                     why = $"no drawn tile next to {stop.Vendor.Name} at ({v.X},{v.Y},{v.Z})";
                     return null;
                 }

@@ -89,6 +89,7 @@ namespace Server.CustomBots
         // come to see it: they stroll around inside the shape, stop and
         // look about, then move on.
         Landmark,
+        VendorTavern, // Bar counter shop, separate from a social Tavern visit.
     }
 
     public static class DestinationWeights
@@ -197,6 +198,8 @@ namespace Server.CustomBots
                 ["Thief"]    = 1.5, // daggers, hidden blades
                 ["Crafter"]  = 1.0,
             },
+
+            [DestinationType.VendorTavern] = new() { ["Default"] = 1.0 },
 
             [DestinationType.VendorProvisioner] = new()
             {

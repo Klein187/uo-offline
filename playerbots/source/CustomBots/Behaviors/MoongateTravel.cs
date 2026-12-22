@@ -209,11 +209,17 @@ namespace Server.CustomBots
 
             // Resolve the resume destination's coordinates, if any.
             Point3D? resumeCoord = null;
+            string resumeWaypoint = null;
             if (!string.IsNullOrEmpty(resumeDestination))
             {
                 var resumeObj = DestinationCatalog.GetByName(resumeDestination);
                 if (resumeObj != null)
                 {
+                    if (!resumeObj.Type.ToString().StartsWith("Dungeon"))
+                    {
+                        if (RedTerritory.ShouldAvoid(bot, resumeObj)) return false;
+                        resumeWaypoint = resumeObj.NearestWaypoint;
+                    }
                     resumeCoord = resumeObj.ArrivalPoint ?? resumeObj.Location;
                 }
             }
@@ -238,7 +244,8 @@ namespace Server.CustomBots
                 int resumeComp = -1;
                 if (graph != null && graph.NodeCount > 0)
                 {
-                    var resumeNode = graph.FindNearestNode(resumeCoord.Value);
+                    var resumeNode = string.IsNullOrEmpty(resumeWaypoint) ? null : graph.Get(resumeWaypoint);
+                    resumeNode ??= graph.FindNearestNode(resumeCoord.Value);
                     if (resumeNode != null)
                     {
                         resumeComp = graph.ComponentOf(resumeNode.Name);
@@ -257,6 +264,10 @@ namespace Server.CustomBots
                         ? graph.ComponentOf(g.NearestWaypoint)
                         : -1;
 
+                    // Never send a routed surface trip to a different island
+                    // just because its gate is geographically close.
+                    if (!string.IsNullOrEmpty(resumeWaypoint) && resumeComp >= 0 && gateComp != resumeComp)
+                        continue;
                     if (resumeComp < 0 || gateComp < 0)
                     {
                         score = dResume; // no graph data — old behavior
@@ -277,6 +288,7 @@ namespace Server.CustomBots
                     }
                 }
             }
+            if (target == null && !string.IsNullOrEmpty(resumeWaypoint)) return false;
             target ??= PickByOpportunity(others);
             // Stale resume name that resolved to nothing — treat the trip
             // as a plain wander so the far side picks fresh.
@@ -327,7 +339,10 @@ namespace Server.CustomBots
                 // starts it exploring whatever city it arrived in.
                 try
                 {
-                    bot.Behavior = RedTerritory.TravelBrain(bot, resumeDestination);
+                    var next = RedTerritory.TravelBrain(bot, resumeDestination);
+                    if (next is TravelerBehavior traveler && !string.IsNullOrEmpty(resumeWaypoint))
+                        traveler.FromPublicGate = true;
+                    bot.Behavior = next;
                 }
                 catch (Exception ex)
                 {

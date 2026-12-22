@@ -80,8 +80,51 @@ namespace Server.CustomBots
         public static void Configure()
         {
             _bootAt = Core.Now;
+            StartTravelAudit();
             NavEdgeHealth.Install();
             Timer.DelayCall(DumpInterval, DumpInterval, WriteReport);
+        }
+
+        // Optional one-shot local trace. Never log ordinary players or
+        // keep a step history in memory. Only the game thread writes.
+        private static StreamWriter _travel;
+        internal static bool Tracing => _travel != null;
+        private static void StartTravelAudit()
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(ReportPath);
+                var request = Path.Combine(dir, "trace-minutes.txt");
+                if (!File.Exists(request) || !int.TryParse(File.ReadAllText(request), out int minutes)
+                    || minutes < 1 || minutes > 30) return;
+                File.Delete(request);
+                _travel = new StreamWriter(Path.Combine(dir, $"travel-{Core.Now:yyyyMMdd-HHmmss}.tsv"));
+                var stop = Core.Now.AddMinutes(minutes);
+                Timer.DelayCall(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), minutes * 60 + 1, () =>
+                {
+                    if (_travel == null) return;
+                    try { _travel.Flush(); }
+                    catch (IOException) { StopTrace(); }
+                    if (Core.Now >= stop) StopTrace();
+                });
+            }
+            catch (Exception ex) { Console.WriteLine($"[travel audit] {ex.Message}"); StopTrace(); }
+        }
+
+        private static void StopTrace()
+        {
+            var writer = _travel;
+            _travel = null;
+            try { writer?.Dispose(); } catch (IOException) { }
+        }
+
+        internal static void Trace(PlayerBot bot, Point3D from, string kind, string leg, string goal)
+        {
+            try
+            {
+                _travel?.WriteLine($"{(Core.Now-_bootAt).TotalMilliseconds:F0}\t{bot.Serial}\t{bot.Name}\t{kind}\t{from.X}\t{from.Y}\t{from.Z}\t{bot.X}\t{bot.Y}\t{bot.Z}\t{leg}\t{goal}");
+            }
+            catch (IOException) { StopTrace(); }
         }
 
         // Cheap by design: one ring slot + one counter bump. All
@@ -93,6 +136,7 @@ namespace Server.CustomBots
                 return;
             }
 
+            if (Tracing) Trace(bot, bot.Location, "!" + kind, detail, null);
             _ring[_ringNext] = new Entry
             {
                 At = Core.Now,
@@ -532,7 +576,11 @@ namespace Server.CustomBots
                             // wedge, not where the extraction dropped it.
                             StuckTelemetry.Record(bot, "wedge_extract",
                                 $"{context} → ({x},{y},{z})");
+                            var origin = bot.Location;
+                            int sequence = bot.WorldMoveSequence;
                             bot.MoveToWorld(new Point3D(x, y, z), map);
+                            if (bot.Behavior is DungeonCrawlerBehavior crawler)
+                                crawler.NoteLocalRecovery(bot, origin, sequence);
                             return true;
                         }
                     }

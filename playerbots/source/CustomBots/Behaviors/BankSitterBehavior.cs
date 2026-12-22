@@ -134,6 +134,7 @@ namespace Server.CustomBots
                 Console.WriteLine(
                     $"[gear] {bot.Name} promoted to {bot.SkillTier} (dungeon runs paid off)");
             }
+            BotSupplies.VisitNearbyBank(bot);
         }
 
         public override void OnDetached(PlayerBot bot)
@@ -466,47 +467,15 @@ namespace Server.CustomBots
             return null;
         }
 
-        // The reg pouch ran dry. A macroer standing AT the bank pulls a
-        // fresh batch from the bank box — visible bend, gold deducted —
-        // and one who can't afford it gives up the grind and joins the
-        // mundane crowd.
         private void RestockRegsOrRetire(PlayerBot bot)
         {
-            var pack = bot.Backpack;
-            var regTypes = new[]
+            if (BotSupplies.VisitNearbyBank(bot) > 0 && PickResistSpell(bot) != null)
             {
-                typeof(Bloodmoss), typeof(Garlic), typeof(Ginseng),
-                typeof(Nightshade), typeof(SulfurousAsh),
-            };
-
-            int cost = 0;
-            foreach (var t in regTypes)
-            {
-                cost += Math.Max(0, 30 - pack.GetAmount(t)) * 2;
-            }
-
-            if (cost > 0 && pack.GetAmount(typeof(Gold)) >= cost)
-            {
-                pack.ConsumeTotal(typeof(Gold), cost);
-                foreach (var t in regTypes)
-                {
-                    int add = 30 - pack.GetAmount(t);
-                    if (add > 0)
-                    {
-                        pack.DropItem((Item)Activator.CreateInstance(t, add));
-                    }
-                }
-                bot.Animate(32, 5, 1, true, false, 0); // into the bank box
-                Console.WriteLine(
-                    $"[macro] {bot.Name} restocked resist reagents from the " +
-                    $"bank box (-{cost}gp)");
+                bot.Animate(32, 5, 1, true, false, 0);
                 _nextMacroAt = Core.Now + TimeSpan.FromSeconds(Utility.RandomMinMax(8, 15));
                 return;
             }
 
-            Console.WriteLine(
-                $"[macro] {bot.Name} is out of reagents and gold — resist " +
-                $"session over, joining the crowd");
             Role = BankRole.Regular;
             ChatChance = 0.25;
         }

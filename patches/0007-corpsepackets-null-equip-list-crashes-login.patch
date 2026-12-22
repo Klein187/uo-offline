@@ -2,14 +2,13 @@ diff --git a/Projects/UOContent/Items/Misc/Corpses/CorpsePackets.cs b/Projects/U
 index 4a629320d..875834201 100644
 --- a/Projects/UOContent/Items/Misc/Corpses/CorpsePackets.cs
 +++ b/Projects/UOContent/Items/Misc/Corpses/CorpsePackets.cs
-@@ -21,6 +21,7 @@ namespace Server.Network;
+@@ -21,5 +21,6 @@ namespace Server.Network;
  
  public static class CorpsePackets
  {
 +    private static readonly System.Collections.Generic.List<Item> EmptyEquip = new();
      public static void SendCorpseEquip(this NetState ns, Mobile beholder, Corpse beheld)
      {
-         if (ns.CannotSendPackets())
 @@ -75,7 +76,13 @@ public static void SendCorpseContent(this NetState ns, Mobile beholder, Corpse b
              return;
          }

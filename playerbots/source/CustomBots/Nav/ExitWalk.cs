@@ -51,7 +51,7 @@ namespace Server.CustomBots
             FindWayOut(bot, bot.Location, out exitNode, out sealedIn, out _);
 
         public static List<Point3D> FindWayOut(PlayerBot bot, Point3D from, out WaypointNode exitNode,
-                                               out bool sealedIn, out int flooded)
+                                               out bool sealedIn, out int flooded, bool extended = false)
         {
             exitNode = null;
             sealedIn = false;
@@ -64,13 +64,17 @@ namespace Server.CustomBots
             }
 
             // Waypoints in reach, by the tiles next to them.
-            var near = new List<WaypointNode>(32);
-            graph.FindNearestNodes(from, 32, near);
+            int candidates = extended ? 128 : 32;
+            var near = new List<WaypointNode>(candidates);
+            graph.FindNearestNodes(from, candidates, near);
+            // A narrow passage can run past the local box before it
+            // reconnects to a road. Retain the same total search budget.
+            int radius = extended ? 192 : Radius;
             var byTile = new Dictionary<long, WaypointNode>();
             foreach (var n in near)
             {
                 var l = n.Location;
-                if (Math.Max(Math.Abs(l.X - from.X), Math.Abs(l.Y - from.Y)) > Radius)
+                if (Math.Max(Math.Abs(l.X - from.X), Math.Abs(l.Y - from.Y)) > radius)
                 {
                     continue;
                 }
@@ -138,7 +142,7 @@ namespace Server.CustomBots
                             continue;
                         }
                         int nx = cur.x + dx, ny = cur.y + dy;
-                        if (Math.Abs(nx - sx) > Radius || Math.Abs(ny - sy) > Radius)
+                        if (Math.Abs(nx - sx) > radius || Math.Abs(ny - sy) > radius)
                         {
                             touchedEdge = true;
                             continue;
@@ -154,6 +158,13 @@ namespace Server.CustomBots
                         }
                         if (!ok)
                         {
+                            continue;
+                        }
+                        if (extended && ZoneFollower.HasTrigger(map, new Point3D(nx, ny, nz)))
+                        {
+                            // A trigger is not a walkable continuation, but
+                            // it also isn't proof that the area is sealed.
+                            touchedEdge = true;
                             continue;
                         }
                         int nc = cc + (dx != 0 && dy != 0 ? 14 : 10);

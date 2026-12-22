@@ -333,6 +333,13 @@ namespace Server.CustomBots
                     bot.Say("all follow me");
                 }
 
+                // Don't park the pet for treatment while the tamer is busy,
+                // or release a staying pet in the middle of a bandage.
+                if (BandageContext.GetContext(bot) != null)
+                {
+                    continue;
+                }
+
                 // Veterinary. The real ritual: "all stay", bandage, then
                 // "all follow me" when it's patched up. Tamer self-care
                 // wins the bandage when both are hurt.
@@ -348,7 +355,7 @@ namespace Server.CustomBots
                     }
                     else if (bot.InRange(pet.Location, 2))
                     {
-                        TryVetBandage(bot, pet);
+                        CombatAid.TryBandage(bot, pet);
                     }
                 }
                 else if (pet.Hits < pet.HitsMax * 0.6 &&
@@ -361,7 +368,7 @@ namespace Server.CustomBots
                     pet.ControlTarget = bot;
                     pet.ControlOrder = OrderType.Stay;
                     bot.Say("all stay");
-                    TryVetBandage(bot, pet);
+                    CombatAid.TryBandage(bot, pet);
                 }
             }
         }
@@ -392,32 +399,6 @@ namespace Server.CustomBots
             Console.WriteLine(
                 $"[tamer] {bot.Name} feeds {pet.Name} {feed} rib(s) " +
                 $"(loyalty {pet.Loyalty}/{BaseCreature.MaxLoyalty})");
-        }
-
-        // BandageContext.BeginHeal(healer, patient) via reflection — same
-        // soft dependency the self-heal uses.
-        private static void TryVetBandage(PlayerBot bot, BaseCreature pet)
-        {
-            var pack = bot.Backpack;
-            var bandage = pack?.FindItemByType(typeof(Bandage));
-            if (bandage == null)
-            {
-                return;
-            }
-            try
-            {
-                var ctxType = Type.GetType("Server.Items.BandageContext, UOContent");
-                var begin = ctxType?.GetMethod("BeginHeal",
-                    new[] { typeof(Mobile), typeof(Mobile) });
-                if (begin?.Invoke(null, new object[] { bot, pet }) != null)
-                {
-                    bandage.Consume(1);
-                }
-            }
-            catch
-            {
-                // API mismatch — vet care silently unavailable
-            }
         }
     }
 }

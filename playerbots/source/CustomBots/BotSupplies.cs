@@ -1,26 +1,3 @@
-// =========================================================================
-// BotSupplies.cs — running out is REAL; restocking is an errand.
-//
-// T2A had no magic refills: you carried a big stock of arrows, reagents,
-// bandages and recall scrolls, and when you ran low you LEFT — back to
-// town, to the bowyer or the mage shop or your bank box — and bought
-// more. Bots now do exactly that:
-//
-//   - Kits spawn with era-sized stocks (hundreds of arrows, a fat
-//     reagent stash, a bandage pile, a stack of recall scrolls).
-//   - Nothing refills invisibly. When a class-relevant supply drops
-//     below its threshold, the next destination pick becomes a SUPPLY
-//     ERRAND to a vendor that sells it (or a bank — the bank box is the
-//     stash). Hunters break off the hunt; crawlers cut the dungeon run
-//     short and head up.
-//   - The refill happens ON ARRIVAL, visibly: a purchase emote, gold
-//     leaving the purse, a console line. A bot that happens to pass a
-//     vendor while low tops up opportunistically ("while I'm here").
-//
-// Outlaws are excluded from errands (vendors sit in guard zones); their
-// supplies simply run dry, as an outlaw's did.
-// =========================================================================
-
 using System;
 using System.Collections.Generic;
 using Server;
@@ -30,455 +7,580 @@ namespace Server.CustomBots
 {
     public enum SupplyNeed
     {
-        None,
-        Ammo,
-        Bandages,
-        Reagents,
-        Scrolls,
-        PetFood,
+        None, Ammo, Bandages, Reagents, Scrolls, PetFood, Potions, Pouches
     }
 
     public static class BotSupplies
     {
-        // ---- Thresholds (below = time to go shopping) and refill targets ----
-        private const int AmmoLow = 25,     AmmoFull = 150;
-        private const int BoltFull = 60;
-        private const int BandageLow = 8,   BandageFull = 50;
-        private const int ReagentLow = 8,   ReagentFull = 50;
-        private const int ScrollLow = 2,    ScrollFull = 6;
-        private const int PetFoodLow = 5,   PetFoodFull = 25;
-
-        // Don't re-run errands back to back (a failed trip or an empty
-        // purse shouldn't loop the bot at the counter).
         private static readonly TimeSpan ErrandCooldown = TimeSpan.FromMinutes(10);
-
-        private static readonly Type[] ReagentTypes =
+        private static readonly TimeSpan DepositCooldown = TimeSpan.FromMinutes(30);
+        private const int LooseTripMinimum = 8;
+        private const int BulkTripMinimum = 50;
+        private static readonly Type[] Reagents =
         {
-            typeof(BlackPearl), typeof(Bloodmoss), typeof(Garlic),
-            typeof(Ginseng), typeof(MandrakeRoot), typeof(Nightshade),
-            typeof(SpidersSilk), typeof(SulfurousAsh),
+            typeof(BlackPearl), typeof(Bloodmoss), typeof(MandrakeRoot), typeof(Garlic),
+            typeof(Ginseng), typeof(Nightshade), typeof(SpidersSilk), typeof(SulfurousAsh)
         };
 
-        private static bool UsesAmmo(PlayerBot bot) =>
-            bot.Class is BotClass.Archer or BotClass.Ranger;
+        internal readonly record struct Supply(Type Type, SupplyNeed Need, int Low, int Target, int Price);
 
-        private static bool UsesBandages(PlayerBot bot) =>
-            bot.Class is BotClass.Warrior or BotClass.Fencer or BotClass.Archer
-                      or BotClass.Ranger or BotClass.Healer or BotClass.Tamer;
+        private static bool Caster(BotClass cls) =>
+            cls is BotClass.Mage or BotClass.Healer or BotClass.Tamer or BotClass.TreasureHunter or BotClass.Bard;
 
-        // Real spell-slingers burn the full reagent shelf (combat casting).
-        // Treasure Hunters cast for real too — spells are how they clear
-        // chest guardians.
-        // Whether this bot burns reagents or recall scrolls at all: what it
-        // finds of them is kept, not sold (BotVendorHouses).
-        public static bool BurnsReagents(PlayerBot bot) => UsesReagents(bot) || UsesTravelReagents(bot);
+        private static bool Fighter(BotClass cls, BotSkillTier tier) =>
+            cls is BotClass.Archer or BotClass.Ranger or BotClass.Warrior or BotClass.Fencer ||
+            cls == BotClass.Lumberjack && BotSkillTierHelper.Rank(tier) >= 3;
 
-        public static bool BurnsScrolls(PlayerBot bot) => UsesScrolls(bot);
+        public static bool BurnsReagents(PlayerBot bot) =>
+            Caster(bot.Class) || bot.Skills[SkillName.Magery].Base >= MagicTravel.BookMinMagery;
 
-        private static bool UsesReagents(PlayerBot bot) =>
-            bot.Class is BotClass.Mage or BotClass.TreasureHunter;
-
-        // Recall is a REAL cast now, so anyone who book-casts it burns
-        // black pearl / bloodmoss / mandrake on every trip (fizzles too).
-        // The utility-magery dexxers fall here: not full casters, but the
-        // travel trio has to stay stocked or they're walking.
-        private static readonly Type[] TravelReagentTypes =
-            { typeof(BlackPearl), typeof(Bloodmoss), typeof(MandrakeRoot) };
-        private const int TravelReagentFull = 30;
-
-        private static bool UsesTravelReagents(PlayerBot bot) =>
-            !UsesReagents(bot) &&
-            bot.Skills[SkillName.Magery].Base >= MagicTravel.BookMinMagery;
-
-        // Who shops for recall scrolls: the shaky-caster band. Below
-        // Magery 20 even a scroll won't take (they walk, like every
-        // zero-magery character did); above ~55 the book is reliable and
-        // free. Novice/Apprentice can't afford the tickets regardless.
-        private static bool UsesScrolls(PlayerBot bot) =>
+        public static bool BurnsScrolls(PlayerBot bot) =>
+            Caster(bot.Class) || Fighter(bot.Class, bot.SkillTier) ||
             bot.Skills[SkillName.Magery].Base >= MagicTravel.ScrollMinMagery &&
             bot.Skills[SkillName.Magery].Base < MagicTravel.ScrollPreferredBelowMagery &&
             BotSkillTierHelper.Rank(bot.SkillTier) >= 2;
 
-        // How deep a stack this bot restocks to: mid tiers keep a couple
-        // of escapes, veterans a real stack.
-        private static int ScrollTarget(PlayerBot bot) =>
-            BotSkillTierHelper.Rank(bot.SkillTier) >= 4 ? ScrollFull : 3;
-
-        // -------------------------------------------------------------------
-        // What (if anything) does this bot need? Priority: the thing that
-        // stops a fight first.
-        // -------------------------------------------------------------------
-        // What a bot needs to keep fighting. Recall scrolls are for getting
-        // around, not for fighting: a crawler short of them walks out the
-        // way it came in, and a hunt doesn't need them either. Getting to
-        // the dungeon by Recall left most crawlers one scroll under the
-        // line, and the run ended the moment they arrived.
-        public static SupplyNeed FirstFightNeed(PlayerBot bot)
+        // Stable rolls by serial keep each bot's shopping targets equal to its
+        // starting quantities across behavior changes, re-equips and restarts.
+        internal static List<Supply> Kit(PlayerBot bot, BotClass cls, BotSkillTier tier)
         {
-            var need = FirstNeed(bot);
-            return need == SupplyNeed.Scrolls ? SupplyNeed.None : need;
+            var kit = new List<Supply>(20);
+            var roll = new System.Random(unchecked((int)bot.Serial.Value));
+            bool caster = Caster(cls);
+            bool fighter = Fighter(cls, tier);
+            bool combat = caster || fighter;
+            double magery = bot.Skills[SkillName.Magery].Base;
+            int ammo = roll.Next(60, 91);
+            if (cls is BotClass.Archer or BotClass.Ranger)
+            {
+                var weapon = bot.FindItemOnLayer(Layer.TwoHanded);
+                if (weapon is Crossbow or HeavyCrossbow)
+                {
+                    kit.Add(new(typeof(Bolt), SupplyNeed.Ammo, 25, ammo, 2));
+                }
+                else if (cls == BotClass.Archer || weapon is Bow || bot.Backpack?.FindItemByType<Bow>() != null)
+                {
+                    kit.Add(new(typeof(Arrow), SupplyNeed.Ammo, 25, ammo, 1));
+                }
+            }
+
+            if (fighter || cls is BotClass.Healer or BotClass.Tamer)
+            {
+                kit.Add(new(typeof(Bandage), SupplyNeed.Bandages, 8, roll.Next(20, 36), 1));
+            }
+
+            if (cls == BotClass.Tamer)
+            {
+                int food = (int)Math.Round(roll.Next(15, 26) * (0.4 + 0.1 * BotSkillTierHelper.Rank(tier)));
+                kit.Add(new(typeof(RawRibs), SupplyNeed.PetFood, 5, food, 1));
+            }
+
+            if (combat)
+            {
+                kit.Add(new(typeof(GreaterHealPotion), SupplyNeed.Potions, 2, roll.Next(3, 6), 30));
+                kit.Add(new(caster ? typeof(GreaterCurePotion) : typeof(CurePotion), SupplyNeed.Potions, 2, roll.Next(2, 5), caster ? 30 : 15));
+                kit.Add(new(caster ? typeof(TotalRefreshPotion) : typeof(RefreshPotion), SupplyNeed.Potions, 1, roll.Next(2, 4), caster ? 25 : 15));
+                kit.Add(new(typeof(GreaterExplosionPotion), SupplyNeed.Potions, 1, roll.Next(1, 3), 35));
+                kit.Add(new(typeof(StrengthPotion), SupplyNeed.Potions, 1, 1, 15));
+                kit.Add(new(typeof(AgilityPotion), SupplyNeed.Potions, 1, 1, 15));
+                kit.Add(new(typeof(Pouch), SupplyNeed.Pouches, 1, roll.Next(1, 3), 20));
+            }
+
+            // Full casters, weapon hybrids and utility casters use different subsets.
+            int kinds = caster || fighter && magery >= 50 ? 8 : fighter ? 5 : BurnsReagents(bot) ? 3 : 0;
+            for (int i = 0; i < kinds; i++)
+            {
+                int min = caster ? 30 : magery >= 50 ? 10 : i < 3 && magery >= MagicTravel.BookMinMagery ? 8 : 5;
+                int target = roll.Next(min, caster ? 46 : 16);
+                kit.Add(new(Reagents[i], SupplyNeed.Reagents, Math.Min(8, target), target, 2));
+            }
+            if (combat || BurnsScrolls(bot))
+            {
+                // Never depart just because a round trip used one scroll.
+                kit.Add(new(typeof(RecallScroll), SupplyNeed.Scrolls, 1, 2, 18));
+            }
+            return kit;
         }
 
-        public static SupplyNeed FirstNeed(PlayerBot bot)
+        internal static bool Matches(Item item, Type type) =>
+            item.GetType() == type && (type != typeof(Pouch) ||
+                item is Pouch { TrapType: TrapType.MagicTrap, TrapPower: > 0 });
+
+        internal static bool FitsLot(PlayerBot bot, Item item, Type type, int target) =>
+            Matches(item, type) && (item is not Pouch p || p.Items.Count == 0) &&
+            item.Amount <= target - Count(bot.Backpack, type);
+
+        internal static int Count(Container pack, Type type)
         {
-            var pack = bot?.Backpack;
-            if (pack == null || bot.Deleted)
+            if (type != typeof(Pouch))
+            {
+                return pack.GetAmount(type);
+            }
+            int count = 0;
+            foreach (var item in pack.FindItemsByType(type, true))
+            {
+                if (Matches(item, type))
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        internal static int Give(PlayerBot bot, Type type, int quantity)
+        {
+            int added = 0;
+            while (added < quantity)
+            {
+                var item = BotItemFactory.Create(type.FullName);
+                if (item == null)
+                {
+                    break;
+                }
+                if (item is Pouch pouch)
+                {
+                    pouch.TrapType = TrapType.MagicTrap;
+                    pouch.TrapPower = 1;
+                    pouch.TrapLevel = 0;
+                }
+                int amount = item.Stackable ? quantity - added : 1;
+                item.Amount = amount;
+                if (!bot.PlaceInBackpack(item))
+                {
+                    item.Delete();
+                    break;
+                }
+                added += amount;
+            }
+            return added;
+        }
+
+        // Optional supplies must never abort a dungeon run or split up a party.
+        public static SupplyNeed FirstFightNeed(PlayerBot bot) => CheckNeeds(bot, true);
+        public static SupplyNeed FirstNeed(PlayerBot bot) => CheckNeeds(bot, false);
+
+        private static SupplyNeed CheckNeeds(PlayerBot bot, bool fighting)
+        {
+            if (bot?.Backpack == null || bot.Deleted)
             {
                 return SupplyNeed.None;
             }
-
-            if (UsesAmmo(bot) && pack.GetAmount(typeof(Arrow)) < AmmoLow)
+            foreach (var s in Kit(bot, bot.Class, bot.SkillTier))
             {
-                return SupplyNeed.Ammo;
-            }
-            if (UsesBandages(bot) && pack.GetAmount(typeof(Bandage)) < BandageLow)
-            {
-                return SupplyNeed.Bandages;
-            }
-            if (UsesReagents(bot))
-            {
-                foreach (var t in ReagentTypes)
+                if (fighting && s.Need is SupplyNeed.Potions or SupplyNeed.Pouches or SupplyNeed.Scrolls)
                 {
-                    if (pack.GetAmount(t) < ReagentLow)
-                    {
-                        return SupplyNeed.Reagents;
-                    }
+                    continue;
                 }
-            }
-            if (UsesTravelReagents(bot))
-            {
-                foreach (var t in TravelReagentTypes)
+                if (Count(bot.Backpack, s.Type) < s.Low)
                 {
-                    if (pack.GetAmount(t) < ReagentLow)
-                    {
-                        return SupplyNeed.Reagents;
-                    }
+                    return s.Need;
                 }
-            }
-            if (UsesScrolls(bot) && pack.GetAmount(typeof(RecallScroll)) < ScrollLow)
-            {
-                return SupplyNeed.Scrolls;
-            }
-            // A tamer walking a pet has a mouth to feed — the ribs are as
-            // real a consumable as arrows.
-            if (bot.CombatPet is { Deleted: false, Alive: true } &&
-                pack.GetAmount(typeof(RawRibs)) < PetFoodLow)
-            {
-                return SupplyNeed.PetFood;
             }
             return SupplyNeed.None;
         }
 
-        // Which arrival types stock which need. Banks stock EVERYTHING —
-        // the bank box is where a real player kept the reserve.
-        private static bool Satisfies(DestinationType at, SupplyNeed need) =>
-            at == DestinationType.Bank ||
-            need switch
+        // At an actual stop fill deficits, including partial stacks. The
+        // low-water marks above only decide when to make a special trip.
+        public static List<(Type type, int target)> WantedStacks(PlayerBot bot)
+        {
+            var list = new List<(Type, int)>();
+            if (bot?.Backpack != null && !bot.Deleted)
             {
-                SupplyNeed.Ammo     => at is DestinationType.VendorBowyer
-                                          or DestinationType.VendorProvisioner,
-                SupplyNeed.Bandages => at is DestinationType.VendorProvisioner
-                                          or DestinationType.Healer,
-                SupplyNeed.Reagents => at is DestinationType.VendorMage
-                                          or DestinationType.VendorAlchemist,
-                SupplyNeed.Scrolls  => at == DestinationType.VendorMage,
-                SupplyNeed.PetFood  => at == DestinationType.VendorProvisioner,
-                _                   => false,
+                foreach (var s in Kit(bot, bot.Class, bot.SkillTier))
+                {
+                    if (Count(bot.Backpack, s.Type) < s.Target)
+                    {
+                        list.Add((s.Type, s.Target));
+                    }
+                }
+            }
+            return list;
+        }
+
+        // A shop never substitutes for an actual trip to the bank. Once the
+        // reserve has been withdrawn, vendors can sell the remaining shortfall.
+        internal static List<(Type type, int target)> ShoppingList(PlayerBot bot)
+        {
+            var list = WantedStacks(bot);
+            var box = bot.FindBankNoCreate();
+            if (box != null)
+            {
+                for (int i = list.Count - 1; i >= 0; i--)
+                {
+                    if (Reserve(box, list[i].type) != null)
+                    {
+                        list.RemoveAt(i);
+                    }
+                }
+            }
+            return list;
+        }
+
+        private static bool Sells(DestinationType at, SupplyNeed need, bool red) =>
+            red && at == DestinationType.VendorProvisioner || need switch
+            {
+                SupplyNeed.Ammo => at is DestinationType.VendorBowyer or DestinationType.VendorProvisioner,
+                SupplyNeed.Bandages => at is DestinationType.VendorProvisioner or DestinationType.Healer,
+                SupplyNeed.Reagents => at is DestinationType.VendorMage or DestinationType.VendorAlchemist,
+                SupplyNeed.Scrolls => at == DestinationType.VendorMage,
+                SupplyNeed.PetFood => at == DestinationType.VendorProvisioner,
+                SupplyNeed.Potions => at is DestinationType.VendorAlchemist or DestinationType.VendorMage,
+                SupplyNeed.Pouches => at is DestinationType.VendorProvisioner or DestinationType.VendorMage,
+                _ => false
             };
 
-        // -------------------------------------------------------------------
-        // The errand: when something's low (and the cooldown allows), pick
-        // the nearest destination that sells it. Same-landmass preferred;
-        // cross-water accepted as a fallback (Recall handles the crossing).
-        // Returns null when nothing is needed.
-        // -------------------------------------------------------------------
+        internal static bool Allowed(PlayerBot bot, BotDestination stop)
+        {
+            if (stop == null || !RedTerritory.MayGoTo(bot, stop))
+            {
+                return false;
+            }
+            if (!RedTerritory.IsRed(bot))
+            {
+                return true;
+            }
+            return RedTerritory.Contains(stop) && RedTerritory.Contains(stop.Location) &&
+                !RedTerritory.IsUnderGuardsAt(stop.Location, bot.Map) &&
+                !RedTerritory.IsUnderGuardsAt(stop.ArrivalPoint ?? stop.Location, bot.Map);
+        }
+
+        internal static bool AtStop(PlayerBot bot, BotDestination stop)
+        {
+            if (!Allowed(bot, stop) || RedTerritory.IsRed(bot) &&
+                (!RedTerritory.Contains(bot.Location) || RedTerritory.IsUnderGuards(bot)))
+            {
+                return false;
+            }
+            if (bot.InRange(stop.ArrivalPoint ?? stop.Location, 8))
+            {
+                return true;
+            }
+            foreach (var spot in stop.Arrivals)
+            {
+                if (bot.InRange(spot.Point, 8))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static Item Reserve(Container box, Type type)
+        {
+            if (box != null)
+            {
+                foreach (var item in box.FindItemsByType(type, true))
+                {
+                    if (item.Movable && Matches(item, type) && (item is not Pouch p || p.Items.Count == 0))
+                    {
+                        return item;
+                    }
+                }
+            }
+            return null;
+        }
+
+        // Count each type across the entire backpack, including looted bags.
+        // Combat supplies outside this template (e.g. bolts on a bow user)
+        // have a carry target of zero. Leave civilian trade goods alone.
+        private static Dictionary<Type, int> Surplus(PlayerBot bot)
+        {
+            var amounts = new Dictionary<Type, int>();
+            bool combat = Caster(bot.Class) || Fighter(bot.Class, bot.SkillTier);
+            foreach (var s in Kit(bot, bot.Class, bot.SkillTier))
+            {
+                amounts[s.Type] = -s.Target;
+            }
+            foreach (var item in bot.Backpack.FindItems())
+            {
+                var type = item.GetType();
+                if (!amounts.TryGetValue(type, out int balance) &&
+                    (!combat || item is not (BasePotion or Arrow or Bolt or Bandage or RecallScroll or RawRibs) &&
+                     Array.IndexOf(Reagents, type) < 0))
+                {
+                    continue;
+                }
+                if (Matches(item, type))
+                {
+                    amounts[type] = balance + item.Amount;
+                }
+            }
+            return amounts;
+        }
+
+        private static bool DepositDue(PlayerBot bot)
+        {
+            if (Core.Now < bot.NextSupplyDepositAt)
+            {
+                return false;
+            }
+            var box = bot.FindBankNoCreate();
+            if (box != null && box.MaxItems > 0 && box.TotalItems >= box.MaxItems)
+            {
+                return false;
+            }
+            int loose = 0, bulk = 0;
+            foreach (var (type, extra) in Surplus(bot))
+            {
+                if (extra <= 0)
+                {
+                    continue;
+                }
+                if (type == typeof(Pouch) || typeof(BasePotion).IsAssignableFrom(type))
+                {
+                    loose += extra;
+                }
+                else
+                {
+                    bulk += extra;
+                }
+            }
+            return loose >= LooseTripMinimum || bulk >= BulkTripMinimum || BotGear.DepositDue(bot);
+        }
+
+        // Move real items in either direction. A partial transfer splits
+        // the existing stack and restores it if the destination is full.
+        private static int Transfer(PlayerBot bot, Container from, Container to, Type type, int quantity)
+        {
+            int moved = 0;
+            while (moved < quantity && Reserve(from, type) is Item item)
+            {
+                int amount = Math.Min(item.Amount, quantity - moved);
+                Item remainder = null;
+                if (amount < item.Amount)
+                {
+                    remainder = Mobile.LiftItemDupe(item, amount);
+                    if (remainder == null)
+                    {
+                        break;
+                    }
+                }
+                if (!to.TryDropItem(bot, item, false))
+                {
+                    if (remainder != null)
+                    {
+                        item.Amount += remainder.Amount;
+                        remainder.Delete();
+                    }
+                    break;
+                }
+                moved += amount;
+            }
+            return moved;
+        }
+
+        internal static int VisitBank(PlayerBot bot, BotDestination bank)
+        {
+            if (bank?.Type != DestinationType.Bank || bot?.Backpack == null ||
+                bot.Deleted || !bot.Alive || !AtStop(bot, bank))
+            {
+                return 0;
+            }
+
+            bot.NextSupplyDepositAt = Core.Now + DepositCooldown;
+            int stored = 0, taken = 0;
+            var box = bot.FindBankNoCreate();
+            // Recover real equipment first, freeing bank space for the haul.
+            BotGear.Reequip(bot, box);
+            int pieces = BotGear.Deposit(bot);
+            stored += pieces;
+            // The threshold only controls special journeys. At the counter,
+            // bank even one extra and free backpack space before withdrawing.
+            foreach (var (type, extra) in Surplus(bot))
+            {
+                if (extra > 0)
+                {
+                    box ??= bot.BankBox;
+                    stored += Transfer(bot, bot.Backpack, box, type, extra);
+                }
+            }
+            if (box != null)
+            {
+                foreach (var (type, target) in WantedStacks(bot))
+                {
+                    taken += Transfer(bot, box, bot.Backpack, type, target - Count(bot.Backpack, type));
+                }
+            }
+            if (stored > 0 || taken > 0)
+            {
+                Console.WriteLine($"[supplies] {bot.Name} banked {stored} and withdrew {taken} units at {bank.Name}");
+            }
+            return taken;
+        }
+
+        public static int VisitNearbyBank(PlayerBot bot)
+        {
+            foreach (var d in DestinationCatalog.All)
+            {
+                if (d.Type == DestinationType.Bank && AtStop(bot, d))
+                {
+                    return VisitBank(bot, d);
+                }
+            }
+            return 0;
+        }
+
+        internal static BotDestination PickStop(PlayerBot bot, bool vendorsOnly = false)
+        {
+            if (bot?.Backpack == null || bot.Deleted)
+            {
+                return null;
+            }
+            bool red = RedTerritory.IsRed(bot);
+            var need = FirstNeed(bot);
+            bool regear = !vendorsOnly && bot.ReplacementGear != null;
+            bool deposit = !vendorsOnly && (regear || DepositDue(bot));
+            if (need == SupplyNeed.None && !deposit && !vendorsOnly)
+            {
+                return null;
+            }
+            bool bank = deposit;
+            if (!bank && !vendorsOnly && bot.FindBankNoCreate() is Container box)
+            {
+                foreach (var (type, _) in WantedStacks(bot))
+                {
+                    if (Reserve(box, type) != null)
+                    {
+                        bank = true;
+                        break;
+                    }
+                }
+            }
+
+            var graph = WaypointRegistry.Graph;
+            var node = graph?.FindNearestNode(bot.Location);
+            int component = node == null ? -1 : graph.ComponentOf(node.Name);
+            BotDestination best = null;
+            int bestScore = int.MaxValue;
+            foreach (var d in DestinationCatalog.All)
+            {
+                bool isBank = d.Type == DestinationType.Bank;
+                bool vendor = red ? d.Type == DestinationType.VendorProvisioner : Sells(d.Type, need, false);
+                if (isBank ? !bank : !vendor || need == SupplyNeed.None)
+                {
+                    continue;
+                }
+                if (!Allowed(bot, d))
+                {
+                    continue;
+                }
+                int score = Math.Max(Math.Abs(d.Location.X - bot.X), Math.Abs(d.Location.Y - bot.Y));
+                if (component >= 0 && !string.IsNullOrEmpty(d.NearestWaypoint) &&
+                    graph.ComponentOf(d.NearestWaypoint) != component)
+                {
+                    score += 20000;
+                }
+                if (!isBank && bank)
+                {
+                    // A reachable bank with stock takes priority over a closer shop.
+                    score += 50000;
+                }
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    best = d;
+                }
+            }
+            if (deposit && best?.Type == DestinationType.Bank)
+            {
+                // Also throttle failed or interrupted deposit trips.
+                bot.NextSupplyDepositAt = Core.Now + DepositCooldown;
+            }
+            return best;
+        }
+
         public static string PickErrandDestination(PlayerBot bot)
         {
             if (bot == null || Core.Now < bot.NextSupplyErrandAt)
             {
                 return null;
             }
-            var need = FirstNeed(bot);
-            if (need == SupplyNeed.None)
+            var stop = PickStop(bot);
+            string name = stop?.Name;
+            if (!RedTerritory.IsRed(bot) && stop?.Type != DestinationType.Bank &&
+                (stop != null || FirstNeed(bot) != SupplyNeed.None))
             {
-                return null;
+                int distance = stop == null ? int.MaxValue / 2 :
+                    Math.Max(Math.Abs(stop.Location.X - bot.X), Math.Abs(stop.Location.Y - bot.Y));
+                name = BotHouseShopping.ShopForSupplies(bot, distance) ?? name;
             }
-
-            var graph = WaypointRegistry.Graph;
-            var botNode = graph?.FindNearestNode(bot.Location);
-            int botComp = botNode != null ? graph.ComponentOf(botNode.Name) : -1;
-
-            BotDestination best = null, bestAnywhere = null;
-            int bestDist = int.MaxValue, bestAnyDist = int.MaxValue;
-            foreach (var d in DestinationCatalog.All)
-            {
-                if (d.Type == DestinationType.Bank || !Satisfies(d.Type, need))
-                {
-                    // Vendors preferred over banks for the shopping theater;
-                    // banks only serve arrivals that happen anyway.
-                    continue;
-                }
-
-                // A red cannot shop in a guarded town — it is killed on the
-                // doorstep. This errand used to pick the NEAREST vendor with
-                // no such test, which is how murderers ended up on reagent
-                // runs into Magincia and died there on a loop.
-                if (!RedTerritory.MayGoTo(bot, d))
-                {
-                    continue;
-                }
-                int dist = Math.Max(Math.Abs(d.Location.X - bot.X),
-                                    Math.Abs(d.Location.Y - bot.Y));
-
-                if (dist < bestAnyDist)
-                {
-                    bestAnyDist = dist;
-                    bestAnywhere = d;
-                }
-
-                if (botComp >= 0 && !string.IsNullOrEmpty(d.NearestWaypoint) &&
-                    graph.ComponentOf(d.NearestWaypoint) != botComp)
-                {
-                    continue;
-                }
-                if (dist < bestDist)
-                {
-                    bestDist = dist;
-                    best = d;
-                }
-            }
-
-            best ??= bestAnywhere;
-
-            // A vendor house that has it, near enough, gets the business.
-            int townDist = best == null ? int.MaxValue / 2
-                : Math.Max(Math.Abs(best.Location.X - bot.X), Math.Abs(best.Location.Y - bot.Y));
-            if (BotHouseShopping.ShopForSupplies(bot, townDist) is string shop)
+            if (name != null)
             {
                 bot.NextSupplyErrandAt = Core.Now + ErrandCooldown;
-                Console.WriteLine($"[supplies] {bot.Name} is low on {need} — heading to '{shop}'");
-                return shop;
+                Console.WriteLine($"[supplies] {bot.Name} heading to {name}");
             }
-
-            if (best == null)
-            {
-                return null;
-            }
-
-            bot.NextSupplyErrandAt = Core.Now + ErrandCooldown;
-            Console.WriteLine(
-                $"[supplies] {bot.Name} is low on {need} — heading to '{best.Name}'");
-            return best.Name;
+            return name;
         }
 
-        // -------------------------------------------------------------------
-        // The shopping list: every stack this bot is short of and how deep
-        // to fill it. Same rules as the arrival restock below, but nothing
-        // is created. BotVendorPurchase buys these off a real vendor's shelf
-        // when the shop floor has been drawn.
-        // -------------------------------------------------------------------
-        public static List<(Type type, int target)> WantedStacks(PlayerBot bot)
+        // Use the paid counter for undrawn shops and supplies missing
+        // from the vendor's catalog. Never bypass a sold-out listing.
+        internal static int Buy(PlayerBot bot, DestinationType at, HashSet<Type> listed = null)
         {
-            var list = new List<(Type, int)>();
-            var pack = bot?.Backpack;
-            if (pack == null || bot.Deleted)
-            {
-                return list;
-            }
-            if (UsesAmmo(bot) && pack.GetAmount(typeof(Arrow)) < AmmoLow)
-            {
-                list.Add((typeof(Arrow), AmmoFull));
-                list.Add((typeof(Bolt), BoltFull));
-            }
-            if (UsesBandages(bot) && pack.GetAmount(typeof(Bandage)) < BandageLow)
-            {
-                list.Add((typeof(Bandage), BandageFull));
-            }
-            if (UsesReagents(bot))
-            {
-                foreach (var t in ReagentTypes)
-                {
-                    if (pack.GetAmount(t) < ReagentLow)
-                    {
-                        list.Add((t, ReagentFull));
-                    }
-                }
-            }
-            else if (UsesTravelReagents(bot))
-            {
-                foreach (var t in TravelReagentTypes)
-                {
-                    if (pack.GetAmount(t) < ReagentLow)
-                    {
-                        list.Add((t, TravelReagentFull));
-                    }
-                }
-            }
-            if (UsesScrolls(bot) && pack.GetAmount(typeof(RecallScroll)) < ScrollLow)
-            {
-                list.Add((typeof(RecallScroll), ScrollTarget(bot)));
-            }
-            if (bot.CombatPet is { Deleted: false, Alive: true } &&
-                pack.GetAmount(typeof(RawRibs)) < PetFoodLow)
-            {
-                list.Add((typeof(RawRibs), PetFoodFull));
-            }
-            return list;
-        }
-
-        // -------------------------------------------------------------------
-        // Arrival: refill every need this stop can satisfy, visibly, for
-        // gold. Called from the Traveler's arrival handoff for EVERY
-        // destination — cheap no-op when nothing is needed.
-        // -------------------------------------------------------------------
-        public static void TryRestockAtArrival(PlayerBot bot, DestinationType at)
-        {
-            var pack = bot?.Backpack;
-            if (pack == null || bot.Deleted)
-            {
-                return;
-            }
-
-            int cost = 0;
-            var bought = new System.Collections.Generic.List<string>();
-
-            if (UsesAmmo(bot) && Satisfies(at, SupplyNeed.Ammo) &&
-                pack.GetAmount(typeof(Arrow)) < AmmoLow)
-            {
-                int added = TopUp(pack, typeof(Arrow), AmmoFull);
-                added += TopUp(pack, typeof(Bolt), BoltFull);
-                cost += added / 3;
-                bought.Add("arrows");
-            }
-            if (UsesBandages(bot) && Satisfies(at, SupplyNeed.Bandages) &&
-                pack.GetAmount(typeof(Bandage)) < BandageLow)
-            {
-                int added = TopUp(pack, typeof(Bandage), BandageFull);
-                cost += added / 4;
-                bought.Add("bandages");
-            }
-            if (UsesReagents(bot) && Satisfies(at, SupplyNeed.Reagents))
-            {
-                int added = 0;
-                foreach (var t in ReagentTypes)
-                {
-                    if (pack.GetAmount(t) < ReagentLow)
-                    {
-                        added += TopUp(pack, t, ReagentFull);
-                    }
-                }
-                if (added > 0)
-                {
-                    cost += added * 2;
-                    bought.Add("reagents");
-                }
-            }
-            if (UsesTravelReagents(bot) && Satisfies(at, SupplyNeed.Reagents))
-            {
-                int added = 0;
-                foreach (var t in TravelReagentTypes)
-                {
-                    if (pack.GetAmount(t) < ReagentLow)
-                    {
-                        added += TopUp(pack, t, TravelReagentFull);
-                    }
-                }
-                if (added > 0)
-                {
-                    cost += added * 2;
-                    bought.Add("recall reagents");
-                }
-            }
-            if (UsesScrolls(bot) && Satisfies(at, SupplyNeed.Scrolls) &&
-                pack.GetAmount(typeof(RecallScroll)) < ScrollLow)
-            {
-                int have = pack.GetAmount(typeof(RecallScroll));
-                for (int i = have; i < ScrollTarget(bot); i++)
-                {
-                    pack.DropItem(new RecallScroll());
-                    cost += 18;
-                }
-                bought.Add("recall scrolls");
-            }
-            if (bot.CombatPet is { Deleted: false, Alive: true } &&
-                Satisfies(at, SupplyNeed.PetFood) &&
-                pack.GetAmount(typeof(RawRibs)) < PetFoodLow)
-            {
-                int added = TopUp(pack, typeof(RawRibs), PetFoodFull);
-                cost += added; // ~1gp a rib at the butcher's counter
-                bought.Add("ribs for the pet");
-            }
-
-            if (bought.Count == 0)
-            {
-                return;
-            }
-
-            // Pay what the purse can cover (the illusion economy doesn't
-            // refuse a sale — gold flows back in from hauls and loot).
-            if (cost > 0)
-            {
-                int gold = pack.GetAmount(typeof(Gold));
-                int pay = Math.Min(cost, gold);
-                if (pay > 0)
-                {
-                    pack.ConsumeTotal(typeof(Gold), pay);
-                }
-            }
-
-            Console.WriteLine(
-                $"[supplies] {bot.Name} restocked {string.Join(", ", bought)} " +
-                $"at {at} (-{cost}gp; arrows now {pack.GetAmount(typeof(Arrow))}, " +
-                $"bandages {pack.GetAmount(typeof(Bandage))}, " +
-                $"scrolls {pack.GetAmount(typeof(RecallScroll))})");
-        }
-
-        // Refill a stackable to `target`; returns how many were added.
-        private static int TopUp(Container pack, Type t, int target)
-        {
-            int have = pack.GetAmount(t);
-            if (have >= target)
+            var pack = bot.Backpack;
+            bool red = RedTerritory.IsRed(bot);
+            if (pack == null || !bot.Alive || at == DestinationType.Bank ||
+                red && (!RedTerritory.Contains(bot.Location) || RedTerritory.IsUnderGuards(bot)))
             {
                 return 0;
             }
-            int add = target - have;
-            var item = CreateStack(t, add);
-            if (item == null)
+            var box = bot.FindBankNoCreate();
+            int gold = pack.GetAmount(typeof(Gold));
+            int spent = 0;
+            foreach (var s in Kit(bot, bot.Class, bot.SkillTier))
             {
-                return 0;
+                if (!Sells(at, s.Need, red) ||
+                    listed != null && listed.Contains(s.Type))
+                {
+                    continue;
+                }
+                int qty = Math.Min(s.Target - Count(pack, s.Type), (gold - spent) / s.Price);
+                if (qty > 0 && Reserve(box, s.Type) == null)
+                {
+                    spent += Give(bot, s.Type, qty) * s.Price;
+                }
             }
-            pack.DropItem(item);
-            return add;
+            if (spent > 0)
+            {
+                pack.ConsumeTotal(typeof(Gold), spent);
+                Console.WriteLine($"[supplies] {bot.Name} spent {spent}gp at {at}");
+            }
+            return spent;
         }
 
-        // Item ctors here are `(int amount = 1)` — the default parameter is
-        // compiler sugar, so a parameterless Activator.CreateInstance
-        // throws ("no parameterless constructor"). Invoke the (int) ctor
-        // with the amount; fall back to a true parameterless one.
-        private static Item CreateStack(Type t, int amount)
+        public static void TryRestockAtArrival(PlayerBot bot, BotDestination stop)
         {
-            try
+            if (bot?.Backpack == null || bot.Deleted || !bot.Alive || stop == null ||
+                (stop.Type != DestinationType.Bank && stop.Type != DestinationType.Healer &&
+                 stop.Type != DestinationType.VendorMage && stop.Type != DestinationType.VendorAlchemist &&
+                 stop.Type != DestinationType.VendorBowyer && stop.Type != DestinationType.VendorProvisioner) ||
+                !AtStop(bot, stop))
             {
-                var byAmount = t.GetConstructor(new[] { typeof(int) });
-                if (byAmount != null)
+                return;
+            }
+            if (stop.Type == DestinationType.Bank)
+            {
+                VisitBank(bot, stop);
+            }
+            else if (RedTerritory.IsRed(bot))
+            {
+                // PKs keep their patrol behavior rather than becoming a Shopper.
+                var area = ZoneRegistry.AreaForDestination(stop.Name, stop.Location);
+                if (area?.IsVendorArea == true &&
+                    BotVendorPurchase.FindVendor(area, bot.Map) is { } vendor &&
+                    bot.InRange(vendor.Location, 8) && RedTerritory.Contains(vendor.Location) &&
+                    !RedTerritory.IsUnderGuards(vendor))
                 {
-                    return byAmount.Invoke(new object[] { amount }) as Item;
+                    BotVendorPurchase.TryBuy(bot, vendor, area);
                 }
-                var plain = t.GetConstructor(Type.EmptyTypes);
-                if (plain?.Invoke(null) is Item item)
+                else
                 {
-                    if (item.Stackable)
-                    {
-                        item.Amount = amount;
-                    }
-                    return item;
+                    Buy(bot, stop.Type);
                 }
             }
-            catch (Exception ex)
+            else if (!BotVendorPurchase.HasDrawnVendorArea(stop.Name))
             {
-                Console.WriteLine($"[supplies] create {t.Name} failed: {ex.Message}");
+                Buy(bot, stop.Type);
             }
-            return null;
         }
     }
 }

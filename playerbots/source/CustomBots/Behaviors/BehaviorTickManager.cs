@@ -65,7 +65,12 @@ namespace Server.CustomBots
                     // A real player may have invited this bot to a party
                     // since the last tick — answer before acting.
                     BotPlayerParty.CheckInvite(bot);
-                    bot.Behavior?.Tick(bot);
+                    // Give a free caster one chance to help before a party
+                    // follower or hunter commits to a new combatant.
+                    if (!CombatAid.TryHelp(bot))
+                    {
+                        bot.Behavior?.Tick(bot);
+                    }
 
                     // Judged from OUTSIDE the brain, after it has had its
                     // say: is this bot actually getting closer to wherever

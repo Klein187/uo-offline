@@ -31,6 +31,7 @@
 // =========================================================================
 
 using System;
+using System.Collections.Generic;
 using Server;
 using Server.Collections;
 using Server.Items;
@@ -225,6 +226,8 @@ namespace Server.CustomBots
 
             // Remember what the bot WAS, so a red that dies comes back a
             // red and a mid-crawl death can resume the dive.
+            bot.ReplacementGear = null;
+            bot.LastStowedWeapon = null;
             bot.PreDeathBehaviorName = bot.Behavior?.SerializableName ?? "Traveler";
             bot.CorpseRunPending = false;
 
@@ -416,6 +419,7 @@ namespace Server.CustomBots
             {
                 // Nothing left to run to.
                 GiveUpCorpse(bot, "corpse already gone at res time");
+                ResumeLife(bot);
                 return;
             }
 
@@ -527,7 +531,8 @@ namespace Server.CustomBots
             if (bot.Corpse is not Corpse corpse || corpse.Deleted)
             {
                 GiveUpCorpse(bot, "corpse decayed mid-run");
-                return false; // keep traveling; life goes on
+                ResumeLife(bot);
+                return true; // the old corpse route no longer owns the bot
             }
 
             var loc = corpse.GetWorldLocation();
@@ -642,6 +647,7 @@ namespace Server.CustomBots
             // the pack was full must not be equipped out of thin air.
             var worn = corpse.EquipItems;
             int dressed = 0;
+            bool missingGear = false;
 
             for (var i = 0; worn != null && i < worn.Count; i++)
             {
@@ -654,9 +660,17 @@ namespace Server.CustomBots
                 {
                     dressed++;
                 }
+                else if (item is BaseWeapon or BaseArmor && item.Parent != bot)
+                {
+                    missingGear = true;
+                }
             }
 
             bot.EquipFactionShield(); // allegiance survives a death
+            if (missingGear)
+            {
+                BotGear.Request(bot, new HashSet<Item>());
+            }
 
             // The worn count is the one that matters. "Took back 92" only
             // says the pack filled up; a bot standing in its armour is the
@@ -688,8 +702,25 @@ namespace Server.CustomBots
             {
                 robe.Delete();
             }
+            // Keep the usual travel kit until the bot reaches its own bank.
+            // Only freshly generated weapons and armor can be superseded.
+            var prior = new HashSet<Item>(bot.Items);
             EquipmentTable.RollOutfit(bot, bot.Class, bot.SkillTier);
-            bot.EquipFactionShield(); // allegiance survives a looted corpse
+            if (bot.Class == BotClass.Mage)
+            {
+                EquipmentTable.EquipTankMageWeapon(bot, bot.SkillTier);
+            }
+            bot.EquipFactionShield();
+            var temporary = new HashSet<Item>();
+            foreach (var item in bot.Items)
+            {
+                if (item is BaseWeapon or BaseArmor && item is not (BotOrderShield or BotChaosShield or Pickaxe) &&
+                    !prior.Contains(item))
+                {
+                    temporary.Add(item);
+                }
+            }
+            BotGear.Request(bot, temporary);
         }
 
         // -------------------------------------------------------------------
@@ -720,6 +751,10 @@ namespace Server.CustomBots
                 // re-brain a PK for that exact reason; the death flow was
                 // doing it anyway.
                 bot.Behavior = ResumeBrain(bot, () => new DungeonCrawlerBehavior());
+                if (bot.ReplacementGear != null && bot.Behavior is DungeonCrawlerBehavior crawl)
+                {
+                    crawl.ExitNow();
+                }
                 return;
             }
 

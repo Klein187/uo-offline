@@ -22,8 +22,8 @@
 // Guards handle reds in town. We don't code that — we just don't bypass it.
 //
 // GANGS — a PK can belong to a gang (set by the spawner). Gang members
-// share aggro: when one engages a victim, nearby gang-mates converge on
-// the same target.
+// share aggro: nearby gang-mates join a fight and cover different
+// opponents when more blues arrive.
 // =========================================================================
 
 using System;
@@ -31,6 +31,8 @@ using System.Collections.Generic;
 using Server;
 using Server.Items;
 using Server.Mobiles;
+using Server.Spells;
+using Server.Spells.Second;
 
 namespace Server.CustomBots
 {
@@ -41,7 +43,7 @@ namespace Server.CustomBots
         // ---- Tunables ----------------------------------------------------
 
         // How far the PK scans for victims.
-        private const int SightRange = 12;
+        private static int SightRange => Core.GlobalUpdateRange;
 
         // Flee when HP drops below this fraction of max.
         private const double FleeHealthPct = 0.35;
@@ -59,13 +61,11 @@ namespace Server.CustomBots
         private const int GangConvergeRange = 20;
 
         // ---- Pack + crowd rules ------------------------------------------
-        // A red is a coward alone: it only HUNTS with at least one fellow
-        // red nearby (a pack of 2+), and it breaks off when blues gather —
-        // a mob of blues is how lone reds die on a busy road.
+        // Solo reds and pairs take on one or two blues. Larger packs
+        // will fight up to their own numbers.
         private const int PackRange = 26;         // fellow reds this close = pack
         private const int CrowdRange = 12;        // blues this close = the crowd
-        private const int CrowdRetreatCount = 3;  // this many blues (or more
-                                                  // than the pack) = back off
+        private const int CrowdRetreatCount = 3;  // minimum crowd for retreat
 
         // The editor-drawn leash. When set, the PK prowls ONLY inside this
         // area and never walks toward a town.
@@ -89,16 +89,24 @@ namespace Server.CustomBots
         private DateTime _lootUntil = DateTime.MinValue;
         private static readonly TimeSpan LootWalkLimit = TimeSpan.FromSeconds(25);
         private DateTime _nextScan = DateTime.MinValue;
-        private DateTime _fleeUntil = DateTime.MinValue;
+        private readonly List<Mobile> _pursuers = new();
+        private Timer _escapeTimer;
+        private Direction _escapeHeading;
+        private DateTime _runUntil;
         private DateTime _nextTauntAt = DateTime.MinValue;
 
         // ---- Combat kit (Red Mage casting, dexxer self-care) ----
         private DateTime _nextCastAt = DateTime.MinValue;
 
-        // A cast we launched is still owed a target cursor. If it turns up
-        // gone with no cursor, it was disturbed, and the red has to pay a
-        // cooldown for it — see TryCombatMagic.
-        private bool _castPending;
+        private Server.Spells.Spell _pendingSpell;
+        private Mobile _tracked;
+        private Point3D _lastPosition;
+        private DateTime _nextHold, _nextPoison, _nextCombo, _boltDue;
+        private static int SpellRange => Core.T2A ? 10 : 12;
+        private const string Explosion = "Server.Spells.Sixth.ExplosionSpell";
+        private const string Bolt = "Server.Spells.Sixth.EnergyBoltSpell";
+        private const string Poison = "Server.Spells.Third.PoisonSpell";
+        private const string Hold = "Server.Spells.Fifth.ParalyzeSpell";
         private DateTime _nextCareAt = DateTime.MinValue;
 
         // ---- Dungeon-mouth ambush ----
@@ -116,7 +124,7 @@ namespace Server.CustomBots
         private TravelerBehavior _patrol;
 
         private static readonly TimeSpan ScanInterval = TimeSpan.FromSeconds(1.5);
-        private static readonly TimeSpan FleeDuration = TimeSpan.FromSeconds(12);
+        private static readonly TimeSpan ClearTime = TimeSpan.FromSeconds(3);
         private static readonly TimeSpan TauntCooldown = TimeSpan.FromSeconds(8);
 
         public override string GetStatusLine(PlayerBot bot)
@@ -144,6 +152,8 @@ namespace Server.CustomBots
 
         public override void OnAttached(PlayerBot bot)
         {
+            StopChase();
+            StopEscape();
             base.OnAttached(bot);
             // A spawned PK is a career murderer, not a first-timer: enough
             // murder counts to be RED from the start (red = Kills >= 5), so
@@ -177,13 +187,15 @@ namespace Server.CustomBots
             _patrol = new TravelerBehavior { AvoidTowns = true, Subordinate = true };
             _patrol.OnAttached(bot);
             _phase = Phase.Patrol;
-            _castPending = false;
+            _pendingSpell = null;
         }
 
         public override void OnDetached(PlayerBot bot)
         {
+            StopChase();
+            StopEscape();
             _patrol?.OnDetached(bot);
-            _castPending = false;
+            _pendingSpell = null;
             base.OnDetached(bot);
         }
 
@@ -191,6 +203,29 @@ namespace Server.CustomBots
         {
             if (bot.Map == null || bot.Map == Map.Internal) return;
             if (!bot.Alive) return;
+
+            // Check before patrol retaliation, loot or helping a packmate.
+            // Four blues focusing one red are dangerous even at full HP.
+            RefreshPursuers(bot);
+            if (_phase != Phase.Flee && _pursuers.Count > 0 &&
+                (_pursuers.Count >= 4 ||
+                 (_pursuers.Count >= CrowdRetreatCount && _pursuers.Count > PackSize(bot)) ||
+                 (bot.HitsMax > 0 && bot.Hits < bot.HitsMax * FleeHealthPct)))
+            {
+                BeginFlee(bot, _pursuers[0]);
+                return;
+            }
+
+            // Recover between fights too, including after the opponent dies.
+            if (_phase is Phase.Patrol or Phase.Loot && bot.Combatant == null &&
+                (bot.Poisoned || bot.Hits < bot.HitsMax * 0.65) && CombatAid.RedCaster(bot))
+            {
+                TryCombatCare(bot);
+                if (bot.Spell != null)
+                {
+                    return;
+                }
+            }
 
             switch (_phase)
             {
@@ -206,42 +241,127 @@ namespace Server.CustomBots
         private DateTime _nextPackMove;
         private DateTime _nextCampShuffle;
 
+        // A supply trip belongs to this PK, so Recall cannot replace its
+        // gang, hunt area or combat behavior with a fresh travel brain.
+        private BotDestination _supplyStop;
+        private Point3D _supplyOrigin;
+        private Map _supplyMap;
+        private PathFollower _supplyWalk;
+        private bool _returning;
+        private DateTime _supplyDeadline, _nextSupplyCast;
+
+        internal bool CanFinishSupplyCast(PlayerBot bot) =>
+            _supplyStop != null && bot.Behavior == this && bot.Map == _supplyMap &&
+            _phase == Phase.Patrol && bot.Combatant == null && _pursuers.Count == 0;
+
+        private void EndSupplyTrip(PlayerBot bot)
+        {
+            _supplyStop = null;
+            _supplyMap = null;
+            _supplyWalk = null;
+            _returning = false;
+            bot.NextSupplyErrandAt = Core.Now + TimeSpan.FromMinutes(10);
+            if (_hunt == null && !DungeonRegistry.IsInDungeon(bot))
+            {
+                ClearAmbush(bot);
+            }
+        }
+
+        private bool TickSupplies(PlayerBot bot)
+        {
+            if (_pursuers.Count > 0 || bot.Spell != null || bot.Target != null || bot.Combatant != null)
+            {
+                return _supplyStop != null;
+            }
+
+            if (_supplyStop == null)
+            {
+                if (Core.Now < bot.NextSupplyErrandAt || _patrol?.MagicTravelPending == true)
+                {
+                    return false;
+                }
+                bot.NextSupplyErrandAt = Core.Now + TimeSpan.FromSeconds(30);
+                if (IsGuarded(bot) || (!RedTerritory.Contains(bot.Location) && (bot.Criminal || !MagicTravel.CanTravel(bot))))
+                {
+                    return false;
+                }
+                _supplyStop = BotSupplies.PickStop(bot);
+                if (_supplyStop == null)
+                {
+                    return false;
+                }
+                _supplyOrigin = bot.Location;
+                _supplyMap = bot.Map;
+                _supplyDeadline = Core.Now + TimeSpan.FromSeconds(RedTerritory.Contains(bot.Location) ? 240 : 45);
+                _nextSupplyCast = Core.Now;
+                _patrol?.OnDetached(bot);
+                Console.WriteLine($"[supplies] {bot.Name} heading to {_supplyStop.Name}");
+            }
+
+            if (bot.Map != _supplyMap || IsGuarded(bot) || !BotSupplies.Allowed(bot, _supplyStop) ||
+                Core.Now >= _supplyDeadline || (_returning && bot.InRange(_supplyOrigin, 8)))
+            {
+                EndSupplyTrip(bot);
+                return true;
+            }
+
+            if (!_returning && BotSupplies.AtStop(bot, _supplyStop))
+            {
+                BotSupplies.TryRestockAtArrival(bot, _supplyStop);
+                if (_supplyStop.Type == DestinationType.Bank &&
+                    BotSupplies.FirstNeed(bot) != SupplyNeed.None &&
+                    BotSupplies.PickStop(bot, vendorsOnly: true) is BotDestination shop)
+                {
+                    _supplyStop = shop;
+                    _supplyDeadline = Core.Now + TimeSpan.FromMinutes(4);
+                    _supplyWalk = null;
+                    return true;
+                }
+                if (RedTerritory.Contains(_supplyOrigin))
+                {
+                    EndSupplyTrip(bot);
+                    return true;
+                }
+                _returning = true;
+                _supplyDeadline = Core.Now + TimeSpan.FromMinutes(1);
+                return true;
+            }
+
+            var goal = _returning ? _supplyOrigin : _supplyStop.ArrivalPoint ?? _supplyStop.Location;
+            if (!_returning && RedTerritory.Contains(bot.Location))
+            {
+                _supplyWalk ??= new PathFollower(bot, goal);
+                _supplyWalk.Follow(run: true, range: 4);
+                return true;
+            }
+            if (Core.Now >= _nextSupplyCast)
+            {
+                _nextSupplyCast = Core.Now + TimeSpan.FromSeconds(6);
+                if (!MagicTravel.CanScrollRecall(bot) && !MagicTravel.HasReagents(bot, MagicTravel.RecallReagents))
+                {
+                    EndSupplyTrip(bot);
+                    return true;
+                }
+                MagicTravel.TrySupplyRecall(bot, this, _returning ? null : _supplyStop, goal);
+            }
+            return true;
+        }
+
         // ---- PATROL ------------------------------------------------------
         private void TickPatrol(PlayerBot bot)
         {
-            // Something (wildlife, a dungeon-mouth guardian) jumped us
-            // mid-patrol — turn and fight it with the full kit instead of
-            // walking on and getting ground down. The engine swings at
-            // Combatant; we add the spells and the bandages.
+            // Check before camping, moving or fighting wildlife. An early
+            // return from any of those activities must not hide a fight.
+            if (Core.Now >= _nextScan)
+            {
+                _nextScan = Core.Now + ScanInterval;
+                TryBeginPackHunt(bot);
+                if (_phase == Phase.Hunt) return;
+            }
+
             if (bot.Combatant is Mobile threat && threat.Alive &&
                 !threat.Deleted && threat.Map == bot.Map)
             {
-                // Something blue in reach beats whatever monster is chewing
-                // on us. A red standing next to a traveller while it trades
-                // blows with a rat is the whole job going unattended, and
-                // once the fight is on a person TickHunt re-asserts the
-                // Combatant every tick so nothing steals it back.
-                //
-                // Only a MONSTER gets dropped this way — `threat is not
-                // PlayerMobile` covers bots too, since PlayerBot is one — so
-                // this can never make a red abandon a person mid-fight. The
-                // crowd rule still applies: swapping targets in front of a
-                // mob of blues is just a different way to die.
-                if (threat is not PlayerMobile && Core.Now >= _nextScan)
-                {
-                    _nextScan = Core.Now + ScanInterval;
-                    var prey = FindVictim(bot);
-                    if (prey != null &&
-                        BlueCrowd(bot) < Math.Max(CrowdRetreatCount, PackSize(bot) + 1))
-                    {
-                        Console.WriteLine(
-                            $"[pk] {bot.Name} drops '{threat.Name}' for " +
-                            $"{prey.Name} — people first");
-                        BeginHunt(bot, prey);
-                        return;
-                    }
-                }
-
                 TryCombatCare(bot);
                 TryCombatMagic(bot, threat);
                 if (bot.Spell != null)
@@ -259,6 +379,11 @@ namespace Server.CustomBots
                 return;
             }
 
+            if (TickSupplies(bot))
+            {
+                return;
+            }
+
             // Dungeon reds CAMP their hall instead of road-patrolling: the
             // patrol Traveler's surface destination rolls would churn
             // (everything is unreachable from a dungeon component) and its
@@ -268,11 +393,6 @@ namespace Server.CustomBots
             if (DungeonRegistry.IsInDungeon(bot))
             {
                 TickDungeonCamp(bot);
-                if (Core.Now >= _nextScan)
-                {
-                    _nextScan = Core.Now + ScanInterval;
-                    TryBeginPackHunt(bot);
-                }
                 return;
             }
 
@@ -282,11 +402,6 @@ namespace Server.CustomBots
             if (_hunt != null)
             {
                 TickHuntAreaRoam(bot);
-                if (Core.Now >= _nextScan)
-                {
-                    _nextScan = Core.Now + ScanInterval;
-                    TryBeginPackHunt(bot);
-                }
                 return;
             }
 
@@ -355,12 +470,6 @@ namespace Server.CustomBots
                 bot.Behavior = this;
                 return;
             }
-
-            // Scan for a victim on a cadence (scanning every tick is waste).
-            if (Core.Now < _nextScan) return;
-            _nextScan = Core.Now + ScanInterval;
-
-            TryBeginPackHunt(bot);
         }
 
         // Prowl the editor-drawn hunt polygon: pick a random interior point
@@ -487,11 +596,6 @@ namespace Server.CustomBots
                 }
             }
 
-            if (Core.Now >= _nextScan)
-            {
-                _nextScan = Core.Now + ScanInterval;
-                TryBeginPackHunt(bot);
-            }
             return true;
         }
 
@@ -542,7 +646,7 @@ namespace Server.CustomBots
             {
                 if (m is PlayerBot mate && mate != bot &&
                     mate.Behavior is PKBehavior pk &&
-                    pk.GangId == GangId && pk._phase == Phase.Patrol &&
+                    pk.GangId == GangId && pk._phase == Phase.Patrol && pk._supplyStop == null &&
                     pk._ambushSpot == Point3D.Zero && pk._hunt == null &&
                     !DungeonRegistry.IsInDungeon(mate))
                 {
@@ -584,31 +688,16 @@ namespace Server.CustomBots
             _patrol.OnAttached(bot);
         }
 
-        // A red only commits to a hunt with a pack (2+ reds) and only when
-        // it isn't swamped by blues. This is the "roam in groups, don't
-        // suicide into a crowd" rule.
-        //
-        // Underground it is the wrong rule. A road is open and a lone red on
-        // one is a lone red for as long as the fight lasts, which is why he
-        // waits for company. A dungeon red is sitting in his own hall on the
-        // only way through it, which is the whole reason he is there, and
-        // whoever walks in has walked into him — the ambush IS the pack. The
-        // rule held every solo dungeon spawn frozen: a red camped a corridor
-        // among a dozen blues and never once drew, because no second red was
-        // ever going to arrive. The crowd rule below still applies, so he
-        // takes on the ones and twos and lets a war party walk past.
+        private static bool Outnumbered(PlayerBot bot)
+        {
+            int blues = BlueCrowd(bot);
+            return blues >= CrowdRetreatCount && blues > PackSize(bot);
+        }
+
         private void TryBeginPackHunt(PlayerBot bot)
         {
-            if (PackSize(bot) < 2 && !DungeonRegistry.IsInDungeon(bot))
-            {
-                return; // lone red on the roads — prowls, won't start a fight
-            }
-            if (BlueCrowd(bot) >= Math.Max(CrowdRetreatCount, PackSize(bot) + 1))
-            {
-                return; // too many blues about — bide
-            }
             var victim = FindVictim(bot);
-            if (victim != null)
+            if (victim != null && !ShouldFlee(bot, victim))
             {
                 BeginHunt(bot, victim);
             }
@@ -754,15 +843,124 @@ namespace Server.CustomBots
             RedTerritory.FindUnguardedDirection(bot);
 
         // ---- HUNT --------------------------------------------------------
-        private void BeginHunt(PlayerBot bot, Mobile victim)
+        private void BeginHunt(PlayerBot bot, Mobile victim, bool alert = true)
         {
+            _lootCorpse = null;
+            _pursuit = null;
             _victim = victim;
+            _tracked = victim;
+            _lastPosition = victim.Location;
             _phase  = Phase.Hunt;
             bot.Combatant = victim;
             Taunt(bot);
 
-            // Pull in the crew — reds gank, they don't duel.
-            AlertGang(bot, victim);
+            // Only one timer may drive movement. A subordinate Traveler
+            // can otherwise keep pulling the fighter along its old route.
+            _patrol?.OnDetached(bot);
+            EnsureChase(bot);
+            _trail.Observe(bot.Location, victim, Core.Now);
+            if (alert) AlertGang(bot, victim);
+        }
+
+        private readonly PursuitTrail _trail = new();
+        private Timer _chaseTimer;
+        private int _chaseDelay;
+        private PathFollower _pursuit;
+
+        private void EnsureChase(PlayerBot bot)
+        {
+            int delay = bot.ComputeMovementSpeed(Direction.Running, false);
+            if (_chaseTimer != null && _chaseDelay == delay) return;
+
+            StopChase();
+            _chaseDelay = delay;
+            var interval = TimeSpan.FromMilliseconds(delay);
+            _chaseTimer = Timer.DelayCall(interval, interval, () => ChaseStep(bot));
+        }
+
+        private void StopChase()
+        {
+            _chaseTimer?.Stop();
+            _chaseTimer = null;
+            _pursuit = null;
+            _trail.Reset();
+        }
+
+        private static bool RunStep(PlayerBot bot, Direction direction, Mobile keepSight = null)
+        {
+            var step = direction & Direction.Mask;
+            int x = bot.X, y = bot.Y;
+            Server.Movement.Movement.Offset(step, ref x, ref y);
+            var to = new Point3D(x, y, bot.Z);
+            if (RedTerritory.IsUnderGuardsAt(to, bot.Map) ||
+                (keepSight != null && !bot.Map.LineOfSight(to, keepSight.Location)))
+                return false;
+
+            // Move consumes a turn without stepping unless already facing it.
+            if ((bot.Direction & Direction.Mask) != step) bot.Direction = step;
+            return bot.Move(step | Direction.Running);
+        }
+
+        private void CloseDistance(PlayerBot bot)
+        {
+            if (_pursuit == null)
+            {
+                if (RunStep(bot, bot.GetDirectionTo(_trail.Position))) return;
+                _pursuit = new PathFollower(bot, _trail)
+                {
+                    Mover = (dir, _) => RunStep(bot, dir) ? MoveResult.Success : MoveResult.Blocked
+                };
+            }
+            if (_pursuit.Follow(true, 1)) _pursuit = null;
+        }
+
+        private static (int min, int max) FightingRange(PlayerBot bot)
+        {
+            if (bot.Skills[SkillName.Archery].Base >= 50.0) return (3, 7);
+            if (bot.Class == BotClass.Mage ||
+                (bot.Skills[SkillName.Magery].Base >= 65.0 && bot.Mana >= 9))
+                return (4, 8);
+            return (0, 1);
+        }
+
+        private void ChaseStep(PlayerBot bot)
+        {
+            var victim = _victim;
+            if (_phase != Phase.Hunt || bot.Behavior != this || bot.Deleted || !bot.Alive ||
+                bot.Map == null || bot.Map == Map.Internal || victim == null || victim.Deleted ||
+                !victim.Alive || victim.Map != bot.Map || !bot.CanSee(victim) ||
+                !bot.InRange(victim.Location, SightRange + 6) || IsGuarded(bot) || IsGuarded(victim))
+            {
+                // TickHunt handles the kill, escape or guard handoff.
+                StopChase();
+                return;
+            }
+
+            // Keep observing while casting. Delay steering only, never
+            // the live checks for safety, visibility or spell legality.
+            var aim = _trail.Observe(bot.Location, victim, Core.Now);
+            if (bot.Paralyzed || bot.Frozen || bot.Spell != null || _pendingSpell != null ||
+                Core.Now < _boltDue) return;
+
+            var (min, max) = FightingRange(bot);
+            if (min == 0 && (bot.InRange(victim.Location, 1) || bot.InRange(aim, 1)))
+            {
+                _pursuit = null;
+                return;
+            }
+            if (!bot.InRange(aim, max) || !bot.InLOS(victim))
+            {
+                CloseDistance(bot);
+                return;
+            }
+
+            _pursuit = null;
+            if (min == 0 || !bot.InRange(aim, min - 1)) return;
+
+            // Open space without backing through a wall or losing sight.
+            int back = (int)Opposite(bot.GetDirectionTo(aim));
+            foreach (int turn in (ReadOnlySpan<int>)[0, 1, -1, 2, -2])
+                if (RunStep(bot, (Direction)((back + turn) & 7), victim)) return;
         }
 
         private void TickHunt(PlayerBot bot)
@@ -788,6 +986,11 @@ namespace Server.CustomBots
             // watch. A blue bound for a moongate steps into its guard
             // square every few seconds, so this is where it happened most.
             // Let this one go.
+            if (!bot.CanSee(victim))
+            {
+                EndHunt(bot);
+                return;
+            }
             if (IsGuarded(victim))
             {
                 Console.WriteLine(
@@ -802,8 +1005,23 @@ namespace Server.CustomBots
                 return;
             }
 
-            // Fight turning bad? Flee.
-            if (ShouldFlee(bot))
+            // Recheck even when our current opponent is attacking a red.
+            // Finish a cast and its queued follow-up before changing targets.
+            if (Core.Now >= _nextScan && bot.Spell == null && _pendingSpell == null &&
+                Core.Now >= _boltDue)
+            {
+                _nextScan = Core.Now + ScanInterval;
+                var next = FindVictim(bot, victim);
+                if (next != null && next != victim && !ShouldFlee(bot, next))
+                {
+                    if (AdventurerBehavior.CombatDebug)
+                        Console.WriteLine($"[pk] {bot.Name} switches from '{victim.Name}' to '{next.Name}'");
+                    BeginHunt(bot, next, alert: false);
+                    victim = next;
+                }
+            }
+
+            if (ShouldFlee(bot, victim))
             {
                 BeginFlee(bot, victim);
                 return;
@@ -815,245 +1033,210 @@ namespace Server.CustomBots
             bot.Combatant = victim;
             Taunt(bot);
 
-            // Mid-fight care — bandage under the swings like every real
-            // dexxer, pots when it's dire.
+            // Check self-care before committing to another offensive spell.
             TryCombatCare(bot);
 
-            // The Red Mage throws real spells: Paralyze the runner,
-            // e-bolt/explosion the rest. Casting pockets the weapon
-            // (pre-AOS ClearHands) — re-arm it between casts, the same
-            // tank-mage rhythm the blues use.
-            TryCombatMagic(bot, victim);
-            if (bot.Spell != null)
-            {
-                return; // committed to the cast — stand and deliver
-            }
-            RearmWeapon(bot);
+            // Keep the fast movement timer independent of spell decisions.
+            // A melee fighter with utility Magery should not stop to chant
+            // while still trying to get within striking distance.
+            EnsureChase(bot);
+            if (FightingRange(bot).min > 0 || bot.InRange(victim.Location, 1))
+                TryCombatMagic(bot, victim);
+            if (bot.Spell == null) RearmWeapon(bot);
+        }
 
-            // Positioning: archers hold their range band; everyone else
-            // closes to swing.
-            if (bot.Skills[SkillName.Archery].Base >= 50.0)
+        private bool UnderPressure(PlayerBot bot, int range)
+        {
+            foreach (var m in bot.GetMobilesInRange(range))
             {
-                int adist = (int)bot.GetDistanceToSqrt(victim.Location);
-                if (adist < 3)
+                if (m != bot && m.Alive && !m.Deleted && !m.Frozen && !m.Paralyzed &&
+                    (m.Combatant == bot || m == bot.Combatant ||
+                     (_phase == Phase.Flee && (m == _victim || _pursuers.Contains(m)))))
                 {
-                    var away = Opposite(bot.GetDirectionTo(victim));
-                    if (bot.Direction != away) bot.Direction = away;
-                    bot.Move(away);
+                    return true;
                 }
-                else if (adist > 7)
-                {
-                    var din = bot.GetDirectionTo(victim);
-                    if (bot.Direction != din) bot.Direction = din;
-                    bot.Move(din);
-                }
+            }
+            return false;
+        }
+
+        private void TryCombatCare(PlayerBot bot)
+        {
+            if (Core.Now < _nextCareAt || bot.HitsMax <= 0 || bot.Deleted || !bot.Alive ||
+                (bot.Hits >= bot.HitsMax * 0.65 && !bot.Poisoned) || bot.Spell != null ||
+                bot.Target != null || _pendingSpell != null || Core.Now < _boltDue)
+            {
                 return;
             }
 
-            // A Red Mage holds a band for the same reason a blue one does.
-            // Toe to toe, every spell above first circle is disturbed by the
-            // next blow, so a mage that closes to swinging range spends the
-            // whole fight throwing Magic Arrows — the weakest thing it owns.
-            // Backing off two tiles is what makes the rest of the book
-            // castable. A tank mage (real weapon skill) still stands in and
-            // trades, which is its own T2A rhythm.
-            double pkMagery = bot.Skills[SkillName.Magery].Base;
-            double pkWeapon = Math.Max(
-                bot.Skills[SkillName.Swords].Base,
-                Math.Max(bot.Skills[SkillName.Fencing].Base,
-                    Math.Max(bot.Skills[SkillName.Macing].Base,
-                             bot.Skills[SkillName.Wrestling].Base)));
-
-            if (pkMagery >= 65.0 && pkWeapon < 70.0)
+            // Don't root a fleeing PK in front of its pursuers. Once clear,
+            // use the same spell thresholds as a blue mage.
+            if (CombatAid.RedCaster(bot) && !bot.Frozen && !bot.Paralyzed && !bot.Hidden &&
+                Core.TickCount - bot.NextSpellTime >= 0 &&
+                (_phase != Phase.Flee || !UnderPressure(bot, 5)))
             {
-                int mdist = (int)bot.GetDistanceToSqrt(victim.Location);
-                if (mdist < 4)
+                var spell = CombatAid.StartSelfCare(bot, UnderPressure(bot, 2));
+                if (spell != null)
                 {
-                    var back = Opposite(bot.GetDirectionTo(victim));
-                    bot.Move(back);
-                    bot.Move(back); // same-speed foe: one step only shuffles
+                    Timer.DelayCall(spell.GetCastDelay() + TimeSpan.FromMilliseconds(50),
+                        () => ResolveSelfCare(bot, spell));
+                    return;
                 }
-                else if (mdist > 8)
-                {
-                    var din = bot.GetDirectionTo(victim);
-                    if (bot.Direction != din) bot.Direction = din;
-                    bot.Move(din);
-                }
-                return;
             }
+            BackupCare(bot);
+        }
 
-            if (!bot.InRange(victim.Location, 1))
+        private void ResolveSelfCare(PlayerBot bot, Spell spell)
+        {
+            bool active = !bot.Deleted && bot.Alive && !bot.LoggingOut && bot.Behavior == this;
+            // An interrupt can leave no cursor. Never use a different spell's
+            // target or redirect an offensive cursor onto the caster.
+            if (bot.Spell == spell && bot.Target is SpellTarget<Mobile> cursor &&
+                ReferenceEquals(cursor.Spell, spell))
             {
-                var d = bot.GetDirectionTo(victim);
-                if (bot.Direction != d) bot.Direction = d;
-                bot.Move(d);
+                if (!active || bot.Poisoned != (spell is CureSpell) ||
+                    (!bot.Poisoned && bot.Hits >= bot.HitsMax))
+                {
+                    Server.Targeting.Target.Cancel(bot);
+                    return;
+                }
+                int before = bot.Hits;
+                cursor.Invoke(bot, bot);
+                if (spell is CureSpell ? !bot.Poisoned : bot.Hits > before)
+                {
+                    // A cured but wounded mage can heal on its next decision.
+                    _nextCareAt = Core.Now + spell.GetCastRecovery();
+                    return;
+                }
+            }
+            if (active && bot.Spell == null && bot.Target == null)
+            {
+                BackupCare(bot);
             }
         }
 
-        // Drink/bandage on a short cadence while fighting or fleeing.
-        private void TryCombatCare(PlayerBot bot)
+        private void BackupCare(PlayerBot bot)
         {
-            if (Core.Now < _nextCareAt || bot.HitsMax <= 0)
-            {
-                return;
-            }
-            double frac = (double)bot.Hits / bot.HitsMax;
-            if (frac >= 0.65 && !bot.Poisoned)
+            if (bot.Backpack == null || (!bot.Poisoned && bot.Hits >= bot.HitsMax * 0.65))
             {
                 return;
             }
             _nextCareAt = Core.Now + TimeSpan.FromSeconds(4);
-
-            if (bot.Poisoned && AdventurerBehavior.DrinkCurePotion(bot))
+            BasePotion potion = null;
+            if (bot.Poisoned)
             {
-                return;
+                potion = bot.Backpack.FindItemByType<BaseCurePotion>();
             }
-            if (frac < 0.40 && AdventurerBehavior.DrinkHealPotion(bot))
+            else if (bot.Hits < bot.HitsMax * (CombatAid.RedCaster(bot) ? 0.45 : 0.40))
             {
+                potion = bot.Backpack.FindItemByType<BaseHealPotion>();
+            }
+            if (potion != null && potion.CanDrink(bot))
+            {
+                potion.Drink(bot);
                 return;
             }
             if (bot.Skills[SkillName.Healing].Base >= 50.0)
             {
-                AdventurerBehavior.StartBandageSelf(bot);
+                CombatAid.TryBandage(bot, bot);
             }
         }
 
-        // Real ModernUO casting for mage-skilled reds. Launch here; the
-        // NEXT tick delivers the target cursor onto the victim (era casts
-        // resolved over seconds anyway).
         private void TryCombatMagic(PlayerBot bot, Mobile victim)
         {
             double magery = bot.Skills[SkillName.Magery].Base;
-            if (magery < 50.0)
+            if (magery < 50.0) return;
+
+            // Compare both positions from our CURRENT tile so our own
+            // backpedalling never makes a stationary opponent a runner.
+            bool running = _tracked == victim && victim.Location != _lastPosition &&
+                bot.GetDistanceToSqrt(victim.Location) > bot.GetDistanceToSqrt(_lastPosition);
+            _tracked = victim;
+            _lastPosition = victim.Location;
+            if (_pendingSpell != null || bot.Spell != null || bot.Target != null ||
+                Core.Now < _nextCastAt || !bot.InRange(victim.Location, SpellRange) || !bot.InLOS(victim)) return;
+
+            bool held = victim.Paralyzed || victim.Frozen;
+            if (running && !held && !victim.Poisoned && magery >= 65 && bot.Mana >= 14 &&
+                Core.Now >= _nextHold)
             {
+                StartSpell(bot, victim, Hold);
                 return;
             }
+            // A tank mage can cast right beside a blue busy swinging at
+            // someone else. Even when pinned, let real interrupts decide
+            // the outcome instead of silencing the mage indefinitely.
+            if (!held && bot.InRange(victim.Location, 2) && magery < 65) return;
 
-            // A cursor is up from the last cast — deliver it.
-            if (bot.Target != null)
-            {
-                try { bot.Target.Invoke(bot, victim); } catch { }
-                _castPending = false;
-                _nextCastAt = Core.Now +
-                    TimeSpan.FromSeconds(2.5 + Utility.RandomDouble() * 2.0);
-                return;
-            }
-            if (bot.Spell != null)
-            {
-                return; // still chanting — the cursor comes next tick
-            }
-
-            // Launched a cast, and now there is no spell AND no cursor:
-            // it was DISTURBED. Pre-AOS any damage taken mid-cast kills
-            // the spell outright and shows nothing for it (the hurt-fizzle
-            // effect is AOS-only), so all the onlooker sees is the words
-            // of power and then nothing.
-            //
-            // The cooldown used to be stamped ONLY when a cursor was
-            // delivered, so a disturbed red re-cast on the very next tick,
-            // and the next, for the whole fight: an endless stream of
-            // mantras, not one spell, and the weapon left in the pack the
-            // entire time (casting pockets it and the re-arm never ran).
-            // A disturbed cast now costs the same beat a landed one does.
-            if (_castPending)
-            {
-                _castPending = false;
-                _nextCastAt = Core.Now + TimeSpan.FromSeconds(1.5);
-                if (AdventurerBehavior.CombatDebug)
-                {
-                    Console.WriteLine(
-                        $"[pk] {bot.Name} cast DISTURBED by '{victim.Name}'");
-                }
-                return;
-            }
-
-            if (Core.Now < _nextCastAt)
-            {
-                return;
-            }
-            if (!bot.InRange(victim.Location, 10) || !bot.InLOS(victim))
-            {
-                return;
-            }
-
-            // Inside swing range nothing above first circle survives the
-            // trade — the next blow disturbs it. Spell.Disturb spares a
-            // FIRST circle spell on a hurt disturb when Core.AOS is false,
-            // so Magic Arrow is what actually lands while toe to toe. A
-            // held victim isn't swinging, so it doesn't force the drop.
-            bool inSwingRange = bot.InRange(victim.Location, 2) &&
-                                !victim.Paralyzed && !victim.Frozen;
-
-            string spell;
-            if (inSwingRange)
-            {
-                // Toe to toe, nothing above first circle survives the next
-                // blow — and a first circle is not worth casting. Casting
-                // pockets the weapon (pre-AOS ClearHands), so a point-blank
-                // Magic Arrow trades a real swing for about five damage,
-                // then the re-arm costs another beat. It was a third of
-                // every spell a red threw.
-                //
-                // So it says nothing here. The positioning below backs a
-                // mage out to its band, where the whole book is live, and a
-                // dexxer would rather be swinging anyway.
-                return;
-            }
-
-            if (magery >= 65.0 && bot.Mana >= 14 && !victim.Paralyzed &&
-                Utility.RandomDouble() < 0.30)
-            {
-                spell = "Server.Spells.Fifth.ParalyzeSpell"; // the PK opener
-            }
-            else if (magery >= 85.0 && bot.Mana >= 20)
-            {
-                spell = Utility.RandomDouble() < 0.35
-                    ? "Server.Spells.Sixth.ExplosionSpell"
-                    : "Server.Spells.Sixth.EnergyBoltSpell";
-            }
-            else if (magery >= 55.0 && bot.Mana >= 11)
-            {
-                spell = "Server.Spells.Fourth.LightningSpell";
-            }
+            if (magery >= 80 && bot.Mana >= 40 && Core.Now >= _nextCombo)
+                StartSpell(bot, victim, Explosion);
+            else if (!held && !victim.Poisoned && bot.Mana >= 9 && Core.Now >= _nextPoison)
+                StartSpell(bot, victim, Poison);
+            else if (magery >= 80 && bot.Mana >= 20)
+                StartSpell(bot, victim, Bolt);
+            else if (magery >= 55 && bot.Mana >= 11)
+                StartSpell(bot, victim, "Server.Spells.Fourth.LightningSpell");
             else if (bot.Mana >= 9)
-            {
-                spell = "Server.Spells.Third.FireballSpell";
-            }
-            else
-            {
-                return; // winded — swing the weapon till the pool refills
-            }
+                StartSpell(bot, victim, "Server.Spells.Third.FireballSpell");
+        }
 
-            var s = AdventurerBehavior.CreateSpell(spell, bot);
-            if (s == null)
-            {
-                return;
-            }
+        private bool StillFighting(PlayerBot bot, Mobile victim) =>
+            bot.Behavior == this && !bot.Deleted && bot.Alive && victim.Alive && !victim.Deleted &&
+            bot.Map == victim.Map && bot.InRange(victim.Location, SpellRange) && bot.InLOS(victim) &&
+            bot.CanSee(victim) && !IsGuarded(bot) && !IsGuarded(victim) &&
+            (_phase == Phase.Hunt ? _victim == victim :
+                _phase == Phase.Patrol && bot.Combatant == victim);
+
+        private void StartSpell(PlayerBot bot, Mobile victim, string name)
+        {
+            var spell = AdventurerBehavior.CreateSpell(name, bot);
+            if (spell == null) return;
+            bot.Direction = bot.GetDirectionTo(victim);
+            if (!spell.Cast()) return;
+            _pendingSpell = spell;
             if (AdventurerBehavior.CombatDebug)
-            {
-                int dot = spell.LastIndexOf('.');
-                Console.WriteLine(
-                    $"[pk] {bot.Name} casting {spell.Substring(dot + 1)} at " +
-                    $"'{victim.Name}' [d={(int)bot.GetDistanceToSqrt(victim.Location)}]");
-            }
+                Console.WriteLine($"[pk] {bot.Name} casting {spell.GetType().Name} at '{victim.Name}'");
 
-            var face = bot.GetDirectionTo(victim);
-            if (bot.Direction != face) bot.Direction = face;
-            try
+            // Deliver the real cursor promptly instead of waiting for the
+            // next two-second decision tick. Never use another cast's cursor.
+            Timer.DelayCall(spell.GetCastDelay() + TimeSpan.FromMilliseconds(50), () =>
             {
-                if (!s.Cast())
+                if (bot.Spell != spell || bot.Target == null)
                 {
+                    if (_pendingSpell == spell)
+                    {
+                        _pendingSpell = null;
+                        _nextCastAt = Core.Now + TimeSpan.FromSeconds(1.5);
+                    }
                     return;
                 }
-            }
-            catch
-            {
-                return;
-            }
-            // The cast is away. The cooldown is stamped when the cursor is
-            // delivered — or when the disturb check above notices the cast
-            // died on the way there.
-            _castPending = true;
+                bool current = _pendingSpell == spell;
+                if (current) _pendingSpell = null;
+                if (!current || !StillFighting(bot, victim))
+                {
+                    Server.Targeting.Target.Cancel(bot);
+                    return;
+                }
+
+                int mana = bot.Mana;
+                bot.Target.Invoke(bot, victim);
+                _nextCastAt = Core.Now + TimeSpan.FromSeconds(2.5 + Utility.RandomDouble() * 2);
+                if (bot.Mana >= mana) return; // fizzled or refused
+                if (name == Hold) _nextHold = Core.Now + TimeSpan.FromSeconds(8);
+                if (name == Poison) _nextPoison = Core.Now + TimeSpan.FromSeconds(12);
+                if (name != Explosion) return;
+
+                _nextCombo = Core.Now + TimeSpan.FromSeconds(12);
+                // Explosion has a delayed detonation. Start Energy Bolt at
+                // the first legal recovery, locked to the same opponent.
+                var wait = Math.Max(0L, bot.NextSpellTime - Core.TickCount) + 25;
+                _boltDue = Core.Now + TimeSpan.FromMilliseconds(wait);
+                Timer.DelayCall(TimeSpan.FromMilliseconds(wait), () =>
+                {
+                    if (StillFighting(bot, victim) && bot.Spell == null && bot.Target == null &&
+                        bot.Mana >= 20 && !ShouldFlee(bot, victim))
+                        StartSpell(bot, victim, Bolt);
+                });
+            });
         }
 
         // Casting pocketed the weapon (pre-AOS ClearHands) — put it back
@@ -1087,41 +1270,142 @@ namespace Server.CustomBots
 
         private void EndHunt(PlayerBot bot)
         {
+            StopChase();
             _victim = null;
-            _castPending = false;
+            _pendingSpell = null;
             bot.Combatant = null;
             _phase = Phase.Patrol;
         }
 
         // ---- FLEE --------------------------------------------------------
+        private void RefreshPursuers(PlayerBot bot)
+        {
+            _pursuers.Clear();
+            foreach (var m in bot.GetMobilesInRange(SightRange))
+            {
+                if (m == bot || m.Deleted || !m.Alive || m is not PlayerMobile ||
+                    (m is PlayerBot pb ? RedTerritory.IsRed(pb) : !m.Player || m.Murderer))
+                    continue;
+
+                if (m.Combatant == bot)
+                {
+                    _pursuers.Add(m);
+                    continue;
+                }
+
+                // Spell attacks can land without a persistent combatant.
+                foreach (var hit in m.Aggressed)
+                {
+                    if (hit.Defender == bot && Core.Now - hit.LastCombatTime <= TimeSpan.FromSeconds(5))
+                    {
+                        _pursuers.Add(m);
+                        break;
+                    }
+                }
+            }
+        }
+
         private void BeginFlee(PlayerBot bot, Mobile threat)
         {
+            StopChase();
             _phase = Phase.Flee;
-            _fleeUntil = Core.Now + FleeDuration;
-            _victim = threat;       // remembered only as "what to run from"
+            _patrol?.OnDetached(bot); // stop the old travel step timer
+            _pendingSpell = null;
+            _lootCorpse = null;
+            _victim = threat;
             bot.Combatant = null;
+            _escapeHeading = Opposite(bot.GetDirectionTo(threat));
+            _runUntil = Core.Now + ClearTime;
+            if (AdventurerBehavior.CombatDebug)
+                Console.WriteLine($"[pk] {bot.Name} sprints from {_pursuers.Count} attackers at {bot.Hits}/{bot.HitsMax} HP");
+
+            // The decision loop runs once every two seconds. Feet run at
+            // the server's normal player cadence, one real step per timer.
+            int delay = bot.ComputeMovementSpeed(Direction.Running, false);
+            var interval = TimeSpan.FromMilliseconds(delay);
+            _escapeTimer = Timer.DelayCall(interval, interval, () => EscapeStep(bot));
+            EscapeStep(bot);
+        }
+
+        private void StopEscape()
+        {
+            _escapeTimer?.Stop();
+            _escapeTimer = null;
+            _pursuers.Clear();
         }
 
         private void TickFlee(PlayerBot bot)
         {
-            if (Core.Now >= _fleeUntil || _victim == null ||
-                _victim.Deleted || _victim.Map != bot.Map)
+            bot.Combatant = null;
+            TryCombatCare(bot);
+            if (_pursuers.Count > 0)
             {
+                _victim = _pursuers[0];
+                _runUntil = Core.Now + ClearTime;
+            }
+            else if (Core.Now >= _runUntil)
+            {
+                StopEscape();
                 _victim = null;
                 _phase = Phase.Patrol;
+                _nextScan = Core.Now + ClearTime;
+                ClearAmbush(bot);
+            }
+        }
+
+        private void EscapeStep(PlayerBot bot)
+        {
+            if (_phase != Phase.Flee || bot.Behavior != this || bot.Deleted || !bot.Alive ||
+                bot.Map == null || bot.Map == Map.Internal)
+            {
+                StopEscape();
                 return;
             }
+            if (bot.Paralyzed || bot.Frozen || bot.Spell != null) return;
+            bot.Combatant = null;
 
-            // Chug and bandage WHILE running — a red that flees at 30%
-            // and comes back at 70% is how gank crews reset a fight.
-            TryCombatCare(bot);
+            // Prefer the exit that opens the most space from the nearest
+            // pursuer. Break ties away from the group and keep momentum
+            // once clear. Try the next best exit if a wall blocks the way.
+            Span<int> scores = stackalloc int[8];
+            for (int i = 0; i < 8; i++)
+            {
+                int x = bot.X, y = bot.Y;
+                Server.Movement.Movement.Offset((Direction)i, ref x, ref y);
+                int nearest = int.MaxValue, total = 0;
+                int count = Math.Max(1, _pursuers.Count);
+                for (int j = 0; j < count; j++)
+                {
+                    var foe = _pursuers.Count == 0 ? _victim : _pursuers[j];
+                    if (foe == null || foe.Deleted || !foe.Alive || foe.Map != bot.Map ||
+                        !bot.InRange(foe.Location, SightRange)) continue;
+                    int dx = x - foe.X, dy = y - foe.Y;
+                    int distance = dx * dx + dy * dy;
+                    nearest = Math.Min(nearest, distance);
+                    total += distance;
+                }
+                int turn = Math.Abs(i - (int)_escapeHeading);
+                scores[i] = (nearest == int.MaxValue ? 0 : nearest * 32 + total / count)
+                    - Math.Min(turn, 8 - turn);
+            }
 
-            // Run directly away from the threat. Double-step for a real
-            // gap, like the v47 flee.
-            var away = Opposite(bot.GetDirectionTo(_victim));
-            if (bot.Direction != away) bot.Direction = away;
-            bot.Move(away);
-            bot.Move(away);
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                int best = 0;
+                for (int i = 1; i < 8; i++)
+                    if (scores[i] > scores[best]) best = i;
+                scores[best] = int.MinValue;
+                var dir = (Direction)best;
+                int x = bot.X, y = bot.Y;
+                Server.Movement.Movement.Offset(dir, ref x, ref y);
+                if (RedTerritory.IsUnderGuardsAt(new Point3D(x, y, bot.Z), bot.Map)) continue;
+                bot.Direction = dir;
+                if (bot.Move(dir | Direction.Running))
+                {
+                    _escapeHeading = dir;
+                    return;
+                }
+            }
         }
 
         // ---- LOOT --------------------------------------------------------
@@ -1161,6 +1445,7 @@ namespace Server.CustomBots
 
         private void BeginLoot(PlayerBot bot, Mobile deadVictim)
         {
+            StopChase();
             _phase = Phase.Loot;
             bot.Combatant = null;
             _victim = null;
@@ -1206,6 +1491,23 @@ namespace Server.CustomBots
                 return;
             }
 
+            // Always check before taking an item, even if the last patrol
+            // scan was recent or the body is already at our feet.
+            var prey = FindVictim(bot);
+            if (prey != null)
+            {
+                _lootCorpse = null;
+                if (ShouldFlee(bot, prey))
+                {
+                    BeginFlee(bot, prey);
+                }
+                else
+                {
+                    BeginHunt(bot, prey);
+                }
+                return;
+            }
+
             var loc = corpse.GetWorldLocation();
 
             // Walk to the corpse. Two steps a tick — the decision tick is
@@ -1239,33 +1541,83 @@ namespace Server.CustomBots
 
         // ---- VICTIM SCANNING --------------------------------------------
         //
-        // Score every candidate; the highest score is the chosen victim.
-        // Returns null if nothing is worth attacking.
-        private Mobile FindVictim(PlayerBot bot)
+        // Count other committed reds only. The current bot may stay with
+        // its opponent without counting itself against that choice.
+        private static int OtherHunters(PlayerBot bot, Mobile victim)
         {
-            // A PK is not suicidal — don't hunt while standing in a guarded
-            // region (a victim killed here brings guards instantly).
+            int count = 0;
+            foreach (var m in victim.Map.GetMobilesInRange(victim.Location, SightRange))
+            {
+                if (m != bot && m is PlayerBot { Alive: true, Deleted: false, Behavior: PKBehavior pk } &&
+                    pk._phase == Phase.Hunt && pk._victim == victim)
+                    count++;
+            }
+            return count;
+        }
+
+        private Mobile FindVictim(PlayerBot bot, Mobile current = null)
+        {
             if (IsGuarded(bot)) return null;
 
             Mobile best = null;
+            int bestRank = int.MinValue;
             double bestScore = double.MinValue;
-
             foreach (var m in bot.Map.GetMobilesInRange(bot.Location, SightRange))
             {
                 if (!IsValidVictim(bot, m)) continue;
 
-                double score = ScoreVictim(bot, m);
-                if (score > bestScore)
+                // Cover an attacker and send one backup. Additional reds
+                // intercept unmarked blues, then divide the remaining work.
+                int others = OtherHunters(bot, m);
+                bool assist = AttackingRed(bot, m);
+                int rank = assist && others < 2 ? 2 - others : -others;
+                if (rank < bestRank) continue;
+
+                // Never abandon a fight for an equally covered target.
+                double score = m == current ? double.MaxValue : ScoreVictim(bot, m);
+                if (rank > bestRank || score > bestScore)
                 {
+                    bestRank = rank;
                     bestScore = score;
                     best = m;
                 }
             }
-
             return best;
         }
 
-        // Is this mobile something a PK would attack at all?
+        // A hunt remains active even if the engine briefly clears Combatant.
+        // Don't break off a hunt, escape, or queued bolt to cast support.
+        internal bool FreeToAid(PlayerBot bot)
+        {
+            if (_phase is not (Phase.Patrol or Phase.Loot) || _victim != null ||
+                _pendingSpell != null || Core.Now < _boltDue || bot.Combatant != null ||
+                (bot.HitsMax > 0 && bot.Hits < bot.HitsMax * 0.65) || IsGuarded(bot))
+            {
+                return false;
+            }
+            RefreshPursuers(bot);
+            return _pursuers.Count == 0;
+        }
+
+        internal bool GangMate(Mobile ally) =>
+            GangId != 0 && ally is PlayerBot { Behavior: PKBehavior pk } && pk.GangId == GangId;
+
+        private static bool RedInSight(PlayerBot bot, Mobile ally) =>
+            ally is PlayerBot red && red != bot && red.Alive && !red.Deleted && red.Map == bot.Map &&
+            RedTerritory.IsRed(red) && bot.InRange(red.Location, SightRange) && bot.CanSee(red);
+
+        private static bool AttackingRed(PlayerBot bot, Mobile candidate)
+        {
+            if (RedInSight(bot, candidate.Combatant as Mobile)) return true;
+            // A spell hit can leave no selected combatant. Ignore old fights.
+            foreach (var attack in candidate.Aggressed)
+            {
+                if (Core.Now - attack.LastCombatTime <= TimeSpan.FromSeconds(5) &&
+                    RedInSight(bot, attack.Defender)) return true;
+            }
+            return false;
+        }
+
         private bool IsValidVictim(PlayerBot bot, Mobile m)
         {
             if (m == bot || m.Deleted || !m.Alive) return false;
@@ -1275,7 +1627,7 @@ namespace Server.CustomBots
             // not vendors/guards.
             bool isPlayerLike =
                 (m is PlayerBot) || (m.Player && m is PlayerMobile);
-            if (!isPlayerLike) return false;
+            if (!isPlayerLike || !bot.CanSee(m)) return false;
 
             // Never attack another red BOT — professional courtesy, no
             // infighting. Asked of the bot's notoriety rather than its
@@ -1287,8 +1639,7 @@ namespace Server.CustomBots
 
             // Don't attack a victim standing in a guarded zone — a kill
             // there brings guards down on the PK instantly.
-            if (m.Region != null &&
-                m.Region.IsPartOf<Server.Regions.GuardedRegion>())
+            if (IsGuarded(m))
             {
                 return false;
             }
@@ -1347,9 +1698,7 @@ namespace Server.CustomBots
         }
 
         // ---- GANG --------------------------------------------------------
-        // Same-gang reds ALWAYS converge on the victim; any other red on
-        // patrol nearby usually piles in too — reds have no loyalty, just
-        // appetite. (The phase check stops the pull from ping-ponging.)
+        // Rally once. Each red picks against the assignments already made.
         private void AlertGang(PlayerBot bot, Mobile victim)
         {
             foreach (var m in bot.Map.GetMobilesInRange(
@@ -1359,29 +1708,30 @@ namespace Server.CustomBots
                 if (mate.Behavior is not PKBehavior pk) continue;
                 if (pk._phase != Phase.Patrol) continue;
 
-                bool sameGang = GangId != 0 && pk.GangId == GangId;
-                if (sameGang || Utility.RandomDouble() < 0.5)
+                bool sameGang = GangMate(mate);
+                if (!mate.Alive || IsGuarded(mate) || !mate.InRange(victim.Location, SightRange) ||
+                    !pk.IsValidVictim(mate, victim)) continue;
+                if (sameGang || AttackingRed(mate, victim) || Utility.RandomDouble() < 0.5)
                 {
-                    pk.BeginHunt(mate, victim);
+                    var target = pk.FindVictim(mate);
+                    // An alert can arrive before this member's own decision tick.
+                    if (target != null && !ShouldFlee(mate, target) && !CombatAid.TryHelp(mate))
+                    {
+                        pk.BeginHunt(mate, target, alert: false);
+                    }
                 }
             }
         }
 
         // ---- HELPERS -----------------------------------------------------
-        private bool ShouldFlee(PlayerBot bot)
+        private static bool ShouldFlee(PlayerBot bot, Mobile victim)
         {
-            if (bot.HitsMax > 0 &&
-                (double)bot.Hits / bot.HitsMax < FleeHealthPct)
-            {
+            if (bot.HitsMax > 0 && (double)bot.Hits / bot.HitsMax < FleeHealthPct)
                 return true;
-            }
-            // Blues gathered mid-fight — a mob is death for a red. Break off
-            // if the crowd swelled past the pack.
-            if (BlueCrowd(bot) >= Math.Max(CrowdRetreatCount, PackSize(bot) + 1))
-            {
-                return true;
-            }
-            return false;
+
+            // A crowd deters opportunistic hunts. A fellow red under
+            // attack gets help even against a larger group.
+            return Outnumbered(bot) && !AttackingRed(bot, victim);
         }
 
         private void Taunt(PlayerBot bot)

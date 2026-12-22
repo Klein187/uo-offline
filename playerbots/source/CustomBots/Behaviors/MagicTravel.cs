@@ -32,6 +32,7 @@
 // =========================================================================
 
 using System;
+using System.Collections.Generic;
 using Server;
 using Server.Items;
 
@@ -238,6 +239,35 @@ namespace Server.CustomBots
         // that was the "recalled into the rocks and stuck" epidemic at the
         // Orc Cave / Wrong / Ice ledges.
         // -------------------------------------------------------------------
+        // A spawnable square can still be sealed inside the bank counter.
+        // Prove the caster can walk out of the immediate landing area.
+        private static bool HasExit(PlayerBot bot, Point3D start)
+        {
+            var seen = new HashSet<Point3D> { start };
+            var queue = new Queue<Point3D>();
+            queue.Enqueue(start);
+            while (queue.Count > 0 && seen.Count <= 64)
+            {
+                var p = queue.Dequeue();
+                for (int i = 0; i < 8; i++)
+                {
+                    var dir = (Direction)i;
+                    int x = p.X, y = p.Y;
+                    Server.Movement.Movement.Offset(dir, ref x, ref y);
+                    if (!Server.Movement.Movement.CheckMovement(bot, bot.Map, p, dir, out int z))
+                    {
+                        if (!Walkable.ClosedDoorAt(bot.Map, x, y, p.Z)) continue;
+                        z = p.Z;
+                    }
+                    if (Math.Max(Math.Abs(x - start.X), Math.Abs(y - start.Y)) >= 4)
+                        return true;
+                    var next = new Point3D(x, y, z);
+                    if (seen.Add(next)) queue.Enqueue(next);
+                }
+            }
+            return false;
+        }
+
         private static Point3D PickLanding(PlayerBot bot, string destName,
             Point3D destCoord, DestinationType destType)
         {
@@ -317,6 +347,22 @@ namespace Server.CustomBots
                 return null;
             }
 
+            // A ground-floor forge may have a spawnable roof directly above
+            // it. Exhaust nearby floor tiles before considering another Z.
+            if (!entrance && !destType.ToString().StartsWith("Dungeon") &&
+                ZoneRegistry.MeshMap == map)
+            {
+                int offset = Utility.Random(25);
+                for (int i = 0; i < 25; i++)
+                {
+                    int cell = (offset + i) % 25;
+                    int x = destCoord.X + cell % 5 - 2, y = destCoord.Y + cell / 5 - 2;
+                    if (map.CanSpawnMobile(x, y, destCoord.Z) &&
+                        ZoneRegistry.MeshZoneAt(x, y, destCoord.Z) != null &&
+                        HasExit(bot, new Point3D(x, y, destCoord.Z)))
+                        return new Point3D(x, y, destCoord.Z);
+                }
+            }
             if (ScanRings(basePoint) is Point3D hit)
             {
                 return hit;
@@ -366,7 +412,26 @@ namespace Server.CustomBots
         // watcher; a trip that won't come off hands the bot a fresh
         // Traveler so it finishes the journey on foot.
         // -------------------------------------------------------------------
-        private static bool TryCastRecall(PlayerBot bot, string destName, Point3D landing, int attempt)
+        internal static bool TrySupplyRecall(PlayerBot bot, PKBehavior owner, BotDestination stop, Point3D goal)
+        {
+            if (!owner.CanFinishSupplyCast(bot) || !CanTravel(bot) ||
+                stop != null && !BotSupplies.Allowed(bot, stop))
+            {
+                return false;
+            }
+            var name = stop?.Name ?? "patrol";
+            var landing = PickLanding(bot, name, goal, stop?.Type ?? DestinationType.AdventureArea);
+            if (RedTerritory.IsUnderGuardsAt(landing, bot.Map) ||
+                stop != null && !RedTerritory.Contains(landing) ||
+                Math.Abs(landing.X - goal.X) > 8 || Math.Abs(landing.Y - goal.Y) > 8)
+            {
+                return false;
+            }
+            return TryCastRecall(bot, name, landing, 1, owner);
+        }
+
+        private static bool TryCastRecall(PlayerBot bot, string destName, Point3D landing, int attempt,
+                                          PKBehavior supplyOwner = null)
         {
             if (bot == null || bot.Deleted || !bot.Alive) return false;
             if (bot.Map == null || bot.Map == Map.Internal) return false;
@@ -405,7 +470,7 @@ namespace Server.CustomBots
                 return false; // criminal / fresh combat / mid-something — walk
             }
 
-            new RecallCastWatcher(bot, destName, landing, rune, attempt).Start();
+            new RecallCastWatcher(bot, destName, landing, rune, attempt, spell) { SupplyOwner = supplyOwner }.Start();
             return true;
         }
 
@@ -465,7 +530,10 @@ namespace Server.CustomBots
             private readonly string _destName;
             private readonly Point3D _landing;
             private readonly RecallRune _rune;
+            public PKBehavior SupplyOwner { get; init; }
             private readonly int _attempt;
+            private readonly PlayerBotBehavior _owner;
+            private readonly BotRecallSpell _spell;
             // Set on the FIRST tick, not at construction: casts started
             // during world load sit in the timer queue until the game
             // loop begins, and clocking from construction made every one
@@ -475,9 +543,11 @@ namespace Server.CustomBots
             private Timer _timer;
 
             public RecallCastWatcher(PlayerBot bot, string destName,
-                Point3D landing, RecallRune rune, int attempt)
+                Point3D landing, RecallRune rune, int attempt, BotRecallSpell spell)
             {
                 _bot = bot; _destName = destName;
+                _owner = bot.Behavior;
+                _spell = spell;
                 _landing = landing; _rune = rune; _attempt = attempt;
             }
 
@@ -501,18 +571,43 @@ namespace Server.CustomBots
                     return;
                 }
 
+                // A travel job can be replaced by a dungeon crawl while
+                // its cast or retry timer is still queued during world load.
+                if (_owner is TravelerBehavior && _bot.Behavior != _owner)
+                {
+                    Stop();
+                    if (_bot.Spell == _spell)
+                    {
+                        if (_bot.Target != null) Server.Targeting.Target.Cancel(_bot);
+                        else _spell.Disturb(Server.Spells.DisturbType.Kill);
+                        RearmWeapon(_bot);
+                    }
+                    return;
+                }
+
                 // Cursor's up — target the rune. The whole Effect chain
                 // (CheckSequence: skill roll, reagents, mana, scroll,
                 // travel checks, the move) runs synchronously inside
                 // Invoke, so the outcome is readable right after.
-                if (_bot.Target != null && _bot.Spell is Server.Spells.Fourth.RecallSpell)
+                if (_bot.Target != null && _bot.Spell == _spell)
                 {
                     Stop();
+                    if (SupplyOwner != null && (!SupplyOwner.CanFinishSupplyCast(_bot) ||
+                        RedTerritory.IsUnderGuardsAt(_landing, _bot.Map)))
+                    {
+                        Server.Targeting.Target.Cancel(_bot);
+                        RearmWeapon(_bot);
+                        return;
+                    }
                     try { _bot.Target.Invoke(_bot, _rune); } catch { }
 
                     if (_bot.X == _landing.X && _bot.Y == _landing.Y)
                     {
                         RearmWeapon(_bot);
+                        if (SupplyOwner != null)
+                        {
+                            return;
+                        }
                         HandOffFreshTraveler(_bot, _destName,
                             _attempt > 1 ? $"Recall (attempt {_attempt})" : "Recall");
                     }
@@ -537,9 +632,9 @@ namespace Server.CustomBots
                 if (Core.Now - _started > TimeSpan.FromSeconds(15))
                 {
                     Stop();
-                    if (_bot.Spell is Server.Spells.Fourth.RecallSpell stuck)
+                    if (_bot.Spell == _spell)
                     {
-                        try { stuck.Disturb(Server.Spells.DisturbType.Kill); } catch { }
+                        try { _spell.Disturb(Server.Spells.DisturbType.Kill); } catch { }
                     }
                     RetryOrWalk();
                 }
@@ -548,6 +643,11 @@ namespace Server.CustomBots
             private void RetryOrWalk()
             {
                 RearmWeapon(_bot);
+                if (SupplyOwner != null)
+                {
+                    // Only the active patrol can retry a supply trip.
+                    return;
+                }
 
                 if (_attempt >= MaxCastAttempts)
                 {
@@ -564,6 +664,7 @@ namespace Server.CustomBots
                     TimeSpan.FromMilliseconds(Utility.RandomMinMax(3000, 4500)), () =>
                     {
                         if (_bot == null || _bot.Deleted || !_bot.Alive) return;
+                        if (_owner is TravelerBehavior && _bot.Behavior != _owner) return;
                         if (TryCastRecall(_bot, _destName, _landing, _attempt + 1))
                         {
                             return;
@@ -571,6 +672,7 @@ namespace Server.CustomBots
                         Timer.DelayCall(TimeSpan.FromMilliseconds(1500), () =>
                         {
                             if (_bot == null || _bot.Deleted || !_bot.Alive) return;
+                            if (_owner is TravelerBehavior && _bot.Behavior != _owner) return;
                             if (!TryCastRecall(_bot, _destName, _landing, _attempt + 1))
                             {
                                 WalkInstead();
@@ -659,9 +761,11 @@ namespace Server.CustomBots
 
             SayMantra(bot, "Vas Rel Por");
 
+            var owner = bot.Behavior;
             Timer.DelayCall(CastBeat, () =>
             {
                 if (bot == null || bot.Deleted || !bot.Alive) return;
+                if (owner is TravelerBehavior && bot.Behavior != owner) return;
 
                 var map = bot.Map;
                 if (map == null || map == Map.Internal) return;
@@ -696,6 +800,7 @@ namespace Server.CustomBots
                 Timer.DelayCall(StepThroughDelay, () =>
                 {
                     if (bot == null || bot.Deleted || !bot.Alive) return;
+                    if (owner is TravelerBehavior && bot.Behavior != owner) return;
                     if (bot.Map == null || bot.Map == Map.Internal) return;
 
                     bot.MoveToWorld(landing, bot.Map);

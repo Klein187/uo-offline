@@ -1861,7 +1861,7 @@ namespace Server.CustomBots
         {
             foreach (var m in bot.Map.GetMobilesInRange(bot.Location, 12))
             {
-                if (m is Banker b && b.Alive && !b.Deleted)
+                if (m is Banker b && b.Alive && !b.Deleted && BotBanking.CanUseBanker(bot, b))
                 {
                     return b;
                 }
@@ -1875,7 +1875,7 @@ namespace Server.CustomBots
             double bestDist = double.MaxValue;
             foreach (var d in DestinationCatalog.All)
             {
-                if (d.Type != DestinationType.Bank)
+                if (d.Type != DestinationType.Bank || !BotSupplies.Allowed(bot, d))
                 {
                     continue;
                 }

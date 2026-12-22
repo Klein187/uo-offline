@@ -151,7 +151,7 @@ namespace Server.CustomBots
         // has already worked out whether it was a crime.
         private static void OnAggressiveAction(AggressiveActionEventArgs e)
         {
-            if (e.Criminal)
+            if (e.Criminal || (e.Aggressor.Murderer && e.Aggressed.Player))
             {
                 Note(e.Aggressor);
             }
@@ -198,8 +198,124 @@ namespace Server.CustomBots
             }
 
             ReleaseFinished();
+            AssistBlues();
             LookForGrays();
         }
+
+        // An attack witnessed on screen takes priority over opportunistic
+        // fights. Count only attackers this helper sees on the SAME victim.
+        private static readonly Dictionary<(PlayerBot helper, Mobile victim), (Mobile red, int count)> _attacks = new();
+        private static readonly Dictionary<PlayerBot, (Mobile red, int count)> _rescues = new();
+
+        internal static bool Blue(Mobile m) =>
+            m is PlayerMobile && m.Player && !m.Deleted && m.Alive && !m.Criminal && !m.Murderer &&
+            !m.Blessed && m.AccessLevel == AccessLevel.Player && m is not PlayerBot { Behavior: PKBehavior };
+
+        internal static Mobile BlueVictim(Mobile red)
+        {
+            if (Blue(red.Combatant) && red.Combatant.Map == red.Map)
+            {
+                return red.Combatant;
+            }
+
+            // Spell damage can outlive the caster's selected combatant.
+            Mobile victim = null;
+            var since = Core.Now - TimeSpan.FromSeconds(5);
+            foreach (var hit in red.Aggressed)
+            {
+                if (hit.LastCombatTime >= since && Blue(hit.Defender) && hit.Defender.Map == red.Map)
+                {
+                    victim = hit.Defender;
+                    since = hit.LastCombatTime;
+                }
+            }
+            return victim;
+        }
+
+        private static bool CanAssist(PlayerBot bot, Mobile victim, Mobile red)
+        {
+            if (bot == victim || !Blue(bot) || bot.LoggingOut || !IsFightingClass(bot.Class) ||
+                !ChasesOnItsOwn(bot.Behavior) || bot.IsUnreachable(red) || IsOwnSide(bot, red) ||
+                !bot.InRange(victim.Location, Core.GlobalUpdateRange) || !bot.CanSee(victim) || !bot.CanSee(red))
+            {
+                return false;
+            }
+
+            // Leave self-defense and unrelated player fights alone.
+            if (bot.Combatant is { Player: true } foe && (foe.Combatant == bot || !foe.Murderer))
+            {
+                return false;
+            }
+            if (_brokeOff.TryGetValue((bot, red), out var until) && Core.Now < until)
+            {
+                return false;
+            }
+            return bot.Behavior is AdventurerBehavior adv
+                ? adv.CanAssistBlue(bot)
+                : bot.HitsMax <= 0 || bot.Hits * 2 >= bot.HitsMax;
+        }
+
+        private static void AssistBlues()
+        {
+            // Scan around known attackers, not around every blue in the world.
+            // Defer combatant changes until all map and flag scans are over.
+            foreach (var (red, since) in _flaggedSince)
+            {
+                if (!red.Murderer || Core.Now - since >= RedStale || !IsFairGame(red) ||
+                    BlueVictim(red) is not { } victim)
+                {
+                    continue;
+                }
+                foreach (var m in red.Map.GetMobilesInRange(red.Location, Core.GlobalUpdateRange))
+                {
+                    if (m is not PlayerBot bot || !CanAssist(bot, victim, red))
+                    {
+                        continue;
+                    }
+                    var key = (bot, victim);
+                    _attacks.TryGetValue(key, out var group);
+                    _attacks[key] = (Prefer(bot, red, group.red) ? red : group.red, group.count + 1);
+                }
+            }
+
+            foreach (var ((bot, _), group) in _attacks)
+            {
+                if (!_rescues.TryGetValue(bot, out var best) || group.count > best.count ||
+                    (group.count == best.count && Prefer(bot, group.red, best.red)))
+                {
+                    _rescues[bot] = group;
+                }
+            }
+            _attacks.Clear();
+
+            foreach (var (bot, (red, _)) in _rescues)
+            {
+                if (bot.Combatant == red || !IsFairGame(red) || !bot.CanBeHarmful(red, false))
+                {
+                    continue;
+                }
+                if (CombatAid.TryHelp(bot))
+                {
+                    continue;
+                }
+                bot.Combatant = red;
+                if (bot.Combatant == red)
+                {
+                    _engaged[bot] = red;
+                    if (bot.Behavior is AdventurerBehavior adv)
+                    {
+                        adv.AssistBlue(bot, red);
+                    }
+                    Console.WriteLine($"[assist] {bot.Name} joined against {red.Name}");
+                }
+            }
+            _rescues.Clear();
+        }
+
+        // Keep a valid target on ties, then choose the closest attacker.
+        private static bool Prefer(PlayerBot bot, Mobile red, Mobile other) =>
+            other == null || bot.Combatant == red ||
+            (bot.Combatant != other && bot.GetDistanceToSqrt(red) < bot.GetDistanceToSqrt(other));
 
         // -------------------------------------------------------------------
         // Call off every fight whose reason has gone away.
@@ -221,7 +337,7 @@ namespace Server.CustomBots
 
                 if (letGo || bot.Deleted || !bot.Alive || !IsFairGame(gray) ||
                     gray.Map != bot.Map ||
-                    !bot.InRange(gray.Location, SpotRange + 8))
+                    !bot.InRange(gray.Location, gray.Murderer ? Core.GlobalUpdateRange + 4 : SpotRange + 8))
                 {
                     _released.Add(bot);
                 }
@@ -301,7 +417,7 @@ namespace Server.CustomBots
                 var (bot, gray, first) = _pending[i];
 
                 if (bot.Deleted || !bot.Alive || !IsFairGame(gray) ||
-                    BusyWithAPerson(bot))
+                    BusyWithAPerson(bot) || CombatAid.TryHelp(bot))
                 {
                     continue; // the world moved while we were deciding
                 }
@@ -399,7 +515,7 @@ namespace Server.CustomBots
         private static bool WouldDraw(PlayerBot bot, Mobile gray)
         {
             if (bot == gray || bot.Deleted || !bot.Alive || bot.LoggingOut ||
-                BusyWithAPerson(bot) || bot.Map != gray.Map)
+                BusyWithAPerson(bot) || CombatAid.Busy(bot) || bot.Map != gray.Map)
             {
                 return false;
             }

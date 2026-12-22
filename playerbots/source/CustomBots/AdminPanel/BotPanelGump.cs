@@ -434,6 +434,7 @@ namespace Server.CustomBots
                     BotPanelActions.RunCommand(from, "DoorGen");
                     BotPanelActions.RunCommand(from, "SignGen");
                     BotPanelActions.RunCommand(from, "TelGen");
+                    DungeonPadFix.Apply();
                     BotPanelActions.RunCommand(from, "MoonGen");
                     BotPanelActions.RunCommand(from, "TownCriers");
                     BotPanelActions.RunCommand(from,

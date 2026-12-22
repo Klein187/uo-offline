@@ -291,10 +291,40 @@ namespace Server.CustomBots
                 var l = LinkOf(k);
                 route.Links.Add(l);
                 route.Zones.Add(EnteredOf(k));
-                route.Targets.Add(l.Mid);
+                // Broad fields share long edges. Aim where the journey
+                // crosses the edge instead of queuing at its midpoint.
+                var at = route.Targets.Count == 0 ? from : route.Targets[^1];
+                route.Targets.Add(Crossing(l, at, to));
             }
             route.Targets.Add(to);
             return route;
+        }
+
+        private static Point3D Crossing(ZoneLink link, Point3D from, Point3D to)
+        {
+            if (!link.A.IsTerrain || !link.B.IsTerrain || link.IsDoor || link.Via != null)
+                return link.Mid;
+
+            int dx = to.X - from.X, dy = to.Y - from.Y;
+            double len2 = Math.Max(1, dx * dx + dy * dy);
+            double best = double.MaxValue;
+            var target = link.Mid;
+            foreach (var (x, y) in link.Tiles)
+            {
+                double t = Math.Clamp(((x - from.X) * dx + (y - from.Y) * dy) / len2, 0, 1);
+                double ex = x - from.X - t * dx, ey = y - from.Y - t * dy;
+                double score = ex * ex + ey * ey;
+                if (score >= best)
+                    continue;
+                var z = link.A.PartZAt(x, y);
+                if (z == int.MinValue)
+                    z = link.B.PartZAt(x, y);
+                if (z == int.MinValue)
+                    continue;
+                best = score;
+                target = new Point3D(x, y, z);
+            }
+            return target;
         }
     }
 }

@@ -47,6 +47,7 @@
    overflow:hidden;background:rgba(20,20,25,.88);border:1px solid #444;
    border-radius:8px;padding:5px 8px;font-size:11px;display:none}
  #ticker h4{margin:0 0 3px;font-size:11px;color:#ffd76e}
+ body:has(#auditOn:checked) #ticker{max-height:72px;max-width:calc(100vw - 332px)}
  .trow{padding:1px 2px;cursor:pointer;border-bottom:1px solid #26262c;
    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .trow:hover{background:#2a2a3a}
@@ -66,7 +67,13 @@
  <label><input type="checkbox" id="lWps" checked> Waypoints</label>
  <label><input type="checkbox" id="lDests" checked> Destinations</label>
  <label><input type="checkbox" id="lLabels"> Labels (zoomed)</label>
- <label><input type="checkbox" id="lZones" checked> Zones</label>
+ <label><input type="checkbox" id="lZones" checked> All zones</label>
+ <div style="margin:3px 0 6px 18px;display:grid;gap:4px">
+  <label><input type="checkbox" id="originalZones" checked> Original drawings <span id="originalCount"></span></label>
+  <label style="color:#67eee6"><input type="checkbox" id="generatedZones" checked> Generated terrain <span id="generatedCount"></span></label>
+  <label for="terrainOpacity">Generated opacity <output id="terrainValue" for="terrainOpacity" style="float:right">45%</output></label>
+  <input id="terrainOpacity" type="range" min="0" max="100" step="1" value="45" style="width:100%;margin:0;accent-color:#49e6de">
+ </div>
  <label><input type="checkbox" id="lSpawns" checked> Spawns</label>
  <div id="spawnFilters" style="font-size:11px;margin:1px 0 3px 16px;color:#bbb">
   <label style="display:inline;margin-right:6px"><input type="checkbox" class="spF" data-k="Monster" checked> <span style="color:#e74c3c">Mon</span></label>
@@ -93,6 +100,17 @@
   <label style="display:block;margin-top:2px"><input type="checkbox" id="lHeat"> density heatmap</label>
  <label style="display:block;margin-top:2px"><input type="checkbox" id="lStuck" checked>
   <span style="color:#ff5050">stuck bots</span> <span id="stuckCount" style="cursor:pointer;color:#666"></span></label>
+ <label><input type="checkbox" id="auditOn"> <span style="color:#ffca69">Stall audit · Dec 20</span></label>
+ <div id="auditPanel" hidden>
+  <select id="auditPick" aria-label="Stall location or test route" style="width:100%"></select>
+  <div id="auditPlayback" hidden>
+   <input id="auditStep" aria-label="Recorded position" style="width:100%" type="range" min="0" step="1">
+   <div id="auditPosition" style="color:#8bedff"></div>
+  </div>
+  <div id="auditInfo" style="margin:5px 0;line-height:1.45;color:#ddd"></div>
+ </div>
+ <a href="walking-audit.html?kind=long" target="_blank" rel="noopener" style="display:block;color:#9fffd0;margin:5px 0">Long-distance travel · compare paths ↗</a>
+ <a href="walking-audit.html?kind=turns" target="_blank" rel="noopener" style="display:block;color:#9fffd0;margin:5px 0">Sharp turns and reversals · before and after ↗</a>
  <button id="censusBtn" style="width:100%;margin-top:3px;background:#2d3a5a">📊 bot census</button>
  <div id="censusList" style="display:none;margin-top:2px"></div>
  </div>
@@ -102,12 +120,12 @@
  <label style="color:#ffb066"><input type="checkbox" id="editZones"> EDIT zones</label>
  <div id="zoneCtl" style="display:none;margin:4px 0">
   <select id="zKind"><option>Portal</option><option>Area</option><option>Walk</option><option>Waypoint</option><option>Arrival</option></select>
-  <select id="zTag" style="display:none" title="walk zone tag: sets the movement cost"><option>road</option><option>plaza</option><option>interior</option><option>dock</option><option>no-bots</option><option>dungeon</option></select>
+  <select id="zTag" style="display:none" title="walk zone tag: sets the movement cost"><option>road</option><option>plaza</option><option>interior</option><option>dock</option><option>no-bots</option><option>dungeon</option><option>terrain</option></select>
   <select id="zType" style="display:none"><option>Bank</option><option>Tavern</option>
    <option>Inn</option><option>Healer</option><option>Stables</option>
    <option>VendorSmith</option><option>VendorWeaponer</option><option>VendorMage</option>
    <option>VendorTailor</option><option>VendorCarpenter</option><option>VendorBowyer</option>
-   <option>VendorAlchemist</option><option>VendorProvisioner</option><option>Forge</option>
+   <option>VendorAlchemist</option><option>VendorProvisioner</option><option>VendorTavern</option><option>Forge</option>
    <option>Dock</option><option>Library</option><option>Graveyard</option>
    <option>Moongate</option><option>CityCenter</option><option>Dungeon</option>
    <option>MiningSpot</option><option>LumberSpot</option><option>AdventureArea</option><option>Landmark</option><option>DungeonRoom</option></select>
@@ -211,7 +229,7 @@ let drawPts=[], selZone=-1, dotDrag=null, wpDrag=null, wpSel=null, destSel=null,
 const TYPE_COLORS={Bank:"#e6b400",Tavern:"#c0392b",Inn:"#8e44ad",Healer:"#16a085",
  Stables:"#795548",VendorSmith:"#34495e",VendorWeaponer:"#788ca0",VendorMage:"#2980b9",
  VendorTailor:"#d35400",VendorCarpenter:"#a0522d",VendorBowyer:"#27ae60",
- VendorAlchemist:"#9b59b6",VendorProvisioner:"#95a5a6",Forge:"#e74c3c",Dock:"#3498db",
+ VendorAlchemist:"#9b59b6",VendorProvisioner:"#95a5a6",VendorTavern:"#c68348",Forge:"#e74c3c",Dock:"#3498db",
  Library:"#f1c40f",Graveyard:"#7f8c8d",Moongate:"#00e5ff",CityCenter:"#fff",
  Crossroads:"#aaa",Bridge:"#aaa",Dungeon:"#600",
  MiningSpot:"#b8a58c",LumberSpot:"#ff2bd6",AdventureArea:"#c6ff00",Landmark:"#00e5c0",
@@ -219,8 +237,8 @@ const TYPE_COLORS={Bank:"#e6b400",Tavern:"#c0392b",Inn:"#8e44ad",Healer:"#16a085
  DungeonDescend:"#ff4040",DungeonAscend:"#40c0ff"};
 // Areas are blue, except the kinds that need to stand out from it.
 const AREA_COLORS={LumberSpot:"#ff2bd6",AdventureArea:"#c6ff00",Landmark:"#00e5c0"};
-const TAG_COLORS={road:"#3cff5a",plaza:"#f0f0f0",interior:"#ffa040",dock:"#4aa8ff","no-bots":"#ff4040",dungeon:"#e06060"};
-const TAG_COST={road:0.7,plaza:1.0,interior:1.6,dock:1.0,"no-bots":1000,dungeon:1.0};
+const TAG_COLORS={road:"#3cff5a",plaza:"#f0f0f0",interior:"#ffa040",dock:"#4aa8ff","no-bots":"#ff4040",dungeon:"#e06060",terrain:"#49e6de"};
+const TAG_COST={road:0.7,plaza:1.0,interior:1.6,dock:1.0,"no-bots":1000,dungeon:1.0,terrain:1.0};
 // A dungeon walk zone carries which dungeon and floor it is, so a bot that
 // walks into it becomes a crawler scoped to that floor.
 function askDungeon(z){
@@ -251,12 +269,47 @@ fetch("spawn_types.json?ts="+Date.now()).then(r=>r.ok?r.json():null)
 const cv=document.getElementById("c"),ctx=cv.getContext("2d");
 const img=new Image(); img.src="uomap.png";
 let scale=3, ox=1380, oy=1500;
+// Generated names survive reordering and retagging. A hand-drawn Walk
+// zone is still an original drawing even if its tag is terrain or dungeon.
+const approachNames=new Set([
+ "Yew Carpenter","Vesper Tailor 4","Vesper Carpenter","Skara Brae Weaponer 2",
+ "Jhelom Carpenter","Jhelom Weaponer 2","Jhelom Tailor 3","Jhelom Weaponer 3",
+ "Magincia Provisioner 4","Magincia Tailor","Moonglow Alchemist 6",
+ "Moonglow Alchemist 4","Moonglow Carpenter","Buccaneer's Den Provisioner",
+ "Buccaneer's Den Smith"
+].map(n=>n+" approach"));
+function generatedZone(z){
+ return z.Kind==="Walk" && (/^(Terrain|.+ lvl\d+[a-z]? ledge) \d+-\d+$/.test(z.Name)||approachNames.has(z.Name));
+}
+const originals=document.getElementById("originalZones"),generated=document.getElementById("generatedZones"),
+ opacitySlider=document.getElementById("terrainOpacity");
+function zoneVisible(z){
+ return !!z && (generatedZone(z)?generated.checked && Number(opacitySlider.value)>0:originals.checked);
+}
+function updateZoneLayers(){
+ lZones.checked=originals.checked||generated.checked;
+ lZones.indeterminate=originals.checked!==generated.checked;
+ opacitySlider.disabled=!generated.checked;
+ document.getElementById("terrainValue").textContent=opacitySlider.value+"%";
+ if(selZone>=0&&!zoneVisible(ZONES[selZone]))selZone=-1;
+ try{localStorage.setItem("uo.zoneLayers",JSON.stringify([originals.checked,generated.checked,Number(opacitySlider.value)]));}catch{}
+ draw();
+}
 function loadData(){
- fetch("mapdata.json?ts="+Date.now()).then(r=>{
+ const request=()=>fetch("mapdata.json?ts="+Date.now());
+ // The local editor can be busy serving the live feed at startup.
+ request().catch(async error=>{
+  if(ZONES.length)throw error;
+  await new Promise(resolve=>setTimeout(resolve,900));
+  return request();
+ }).then(r=>{
   if(!r.ok)throw new Error("HTTP "+r.status+" — run serve_map.py, not http.server");
   return r.json();
  }).then(d=>{
   DESTS=d.dests; WPS=d.wps; EDGES=d.edges; ZONES=d.zones||[]; SPAWNS=d.spawns||[];
+  const count=ZONES.filter(generatedZone).length;
+  document.getElementById("originalCount").textContent="("+ (ZONES.length-count) +")";
+  document.getElementById("generatedCount").textContent="("+count+")";
   GATHER=d.gather||[];
   PKSPAWNS=d.pkspawns||[];
   HSPOTS=d.housespots||[];
@@ -336,6 +389,7 @@ function draw(){
   if(lLabels.checked&&scale>=6){ctx.fillStyle="#aef3ff";ctx.font="10px sans-serif";
    ctx.fillText(w.n,x+r+2,y+3);}}
  if(lZones.checked)for(let i=0;i<ZONES.length;i++){const z=ZONES[i];
+  if(!zoneVisible(z))continue;
   if(!z.Points||z.Points.length<3)continue;
   ctx.beginPath();
   for(let j=0;j<z.Points.length;j++){const[x,y]=T(z.Points[j][0],z.Points[j][1]);
@@ -343,8 +397,10 @@ function draw(){
   ctx.closePath();
   const kind=z.Kind||"Portal",isArea=kind==="Area",isWalk=kind==="Walk";
   const col=isWalk?(TAG_COLORS[z.Tag]||"#f0f0f0"):isArea?(AREA_COLORS[z.Type]||"#50aaff"):"#ff8c28";
-  ctx.fillStyle=col+(i===selZone?"80":(isWalk?"30":"40"));
+  const alpha=generatedZone(z)?Math.round(255*Number(opacitySlider.value)/100).toString(16).padStart(2,"0"):(isWalk?"30":"40");
+  ctx.fillStyle=col+(i===selZone?"80":alpha);
   ctx.fill();ctx.strokeStyle=col;ctx.lineWidth=i===selZone?2.5:1.5;
+  if(z.Tag==="terrain" && i!==selZone && scale<1.5)continue;
   if(isWalk&&z._lonely){ctx.setLineDash([5,4]);ctx.strokeStyle="#ff4040";}
   ctx.stroke();ctx.setLineDash([]);
   if(scale>=4){const cx=z.Points.reduce((a,p)=>a+p[0],0)/z.Points.length,
@@ -489,6 +545,7 @@ function draw(){
     ctx.textAlign="left";ctx.textBaseline="alphabetic";}
    if(lLabels.checked&&scale>=5){ctx.fillStyle=col;ctx.font="10px sans-serif";
     ctx.fillText(((s.What&&s.What[0])||s.Kind),x+r+3,y+3);}}}
+ drawAudit();
  if(lLive.checked&&LIVE.entities.length){const lf=liveFilterSet();
   if(lHeat.checked){
    const cell=24,bins={};let max=1;
@@ -521,7 +578,7 @@ function draw(){
   // stuck bots: pulsing red ring + ⚠ (should-be-moving bots frozen >45s)
   if(lStuck.checked&&stuckNames.size){
    for(const e of LIVE.entities){
-    if(e.k!=="Bot"||!stuckNames.has(e.n))continue;
+    if(e.k!=="Bot"||!stuckNames.has(stuckKey(e)))continue;
     const[x,y]=T(e.x,e.y);
     if(x<-24||y<-24||x>cv.width+24||y>cv.height+24)continue;
     const r=Math.max(5,scale*(stuckBlink?1.7:1.1));
@@ -879,8 +936,8 @@ function showBotCard(e){
   `<div><b style="color:${col}">◆ ${esc(e.n)}</b> <span style="color:#999">${esc(e.c||"?")}${e.fx?" · fixed":""}</span></div>`+
   `<div style="color:${col};font-size:12px">${esc(e.b||"?")}${e.red?' <b style="color:#ff2020">☠ RED</b>':""}</div>`+
   (e.s?`<div style="margin:3px 0;color:#ffe9a8">${esc(e.s)}</div>`:"")+
-  (stuckNames.has(e.n)?`<div style="color:#ff5050">⚠ hasn't moved in `+
-   `${Math.round((Date.now()-(lastPos[e.n]?lastPos[e.n].since:Date.now()))/1000)}s</div>`:"")+
+  (stuckNames.has(stuckKey(e))?`<div style="color:#ff5050">⚠ No movement toward goal for `+
+   `${Math.round((Date.now()-lastPos[stuckKey(e)].since)/1000)}s</div>`:"")+
   (hp!=null?`<div title="HP ${hp}%" style="background:#333;border:1px solid #555;height:8px;border-radius:4px;margin:3px 0">`+
    `<div style="width:${hp}%;height:100%;border-radius:4px;background:${hp>60?"#3cff5a":hp>30?"#ffc832":"#ff5050"}"></div></div>`:"")+
   `<div style="color:#999;font-size:11px">at (${e.x}, ${e.y})${e.r?" · route "+(e.r.length/2)+" legs, on leg "+((e.li||0)+1):""}</div>`+
@@ -1093,7 +1150,9 @@ function computeLinks(){LINKS=[];const polys=meshPolys();for(const p of polys){p
    LINKS.push({a:touched[i].n,b:touched[j].n,x:cx,y:cy,n:0,via:z.Name});touched[i].links++;touched[j].links++;}}
  let lonely=0;for(const p of polys){if(p.z&&p.z.Kind==="Walk"){p.z._lonely=p.links===0;if(p.z._lonely)lonely++;}}
  const st=document.getElementById("stamp");if(st&&lonely)st.textContent+=` — ⚠ ${lonely} walk zone(s) with no link`;}
-function drawLinks(){if(scale<1.5)return;for(const l of LINKS){const[x,y]=T(l.x,l.y);
+function drawLinks(){if(scale<1.5)return;
+ const hidden=new Set(ZONES.filter(z=>!zoneVisible(z)).map(z=>z.Name));
+ for(const l of LINKS){if(hidden.has(l.a)||hidden.has(l.b)||hidden.has(l.via))continue;const[x,y]=T(l.x,l.y);
  if(x<-9||y<-9||x>cv.width+9||y>cv.height+9)continue;const r=Math.max(3,scale*.7);
  ctx.beginPath();ctx.moveTo(x,y-r);ctx.lineTo(x+r,y);ctx.lineTo(x,y+r);ctx.lineTo(x-r,y);ctx.closePath();
  ctx.fillStyle=l.via?"#ffb066":"#ffffff";ctx.fill();ctx.strokeStyle="#000";ctx.lineWidth=1;ctx.stroke();}}
@@ -1111,8 +1170,8 @@ function walkShade(P){if(!P||P.length<3)return;const b=bbox(P);
   for(let x=w.x0;x<w.x0+w.w;x++){if(row[x-w.x0]!=="0"||!pointInZone(x,y,z))continue;
    const[px,py]=T(x,y);ctx.fillRect(px,py,s,s);}}}
 function selectZoneAt(tx,ty){let bi=-1,ba=1e18;
- for(let i=0;i<ZONES.length;i++){const z=ZONES[i];if(!z.Points||!pointInZone(tx,ty,z))continue;
-  const b=bbox(z.Points),a=(b[2]-b[0]+1)*(b[3]-b[1]+1);if(a<ba){ba=a;bi=i;}}
+ for(let i=0;i<ZONES.length;i++){const z=ZONES[i];if(!zoneVisible(z)||!z.Points||!pointInZone(tx,ty,z))continue;
+  const b=bbox(z.Points),a=(b[2]-b[0]+1)*(b[3]-b[1]+1)+(z.Tag==="terrain"?1e9:0);if(a<ba){ba=a;bi=i;}}
  if(bi>=0){selZone=bi;polySel=null;const z=ZONES[bi];
   const links=LINKS.filter(l=>l.a===z.Name||l.b===z.Name).length;
   document.getElementById("info").textContent=
@@ -1352,7 +1411,10 @@ document.getElementById("editZones").onchange=function(){
 document.getElementById("zKind").onchange=function(){
  document.getElementById("zType").style.display=this.value==="Area"?"inline":"none";
  document.getElementById("zTag").style.display=this.value==="Walk"?"inline":"none";};
-document.getElementById("lZones").onchange=draw;
+document.getElementById("lZones").onchange=function(){
+ originals.checked=generated.checked=this.checked;updateZoneLayers();
+};
+originals.onchange=generated.onchange=opacitySlider.oninput=updateZoneLayers;
 // ---- spawn editor helpers ----
 function spawnFilterSet(){const s=new Set();
  document.querySelectorAll(".spF").forEach(c=>{if(c.checked)s.add(c.dataset.k);});return s;}
@@ -1517,13 +1579,124 @@ addEventListener("keydown",e=>{
 // ---- live view helpers ----
 function liveFilterSet(){const s=new Set();
  document.querySelectorAll(".lvF").forEach(c=>{if(c.checked)s.add(c.dataset.k);});return s;}
+const auditOn=document.getElementById("auditOn"), auditPick=document.getElementById("auditPick"),
+ auditInfo=document.getElementById("auditInfo");
+let auditRows=[];
+const auditStep=document.getElementById("auditStep");
+function auditPosition(){
+ const a=auditRows[auditPick.selectedIndex];
+ if(!a?.times)return;
+ const i=+auditStep.value;
+ document.getElementById("auditPosition").textContent=
+  `+${a.times[i]}s · (${a.path[i].join(", ")}) · ${a.status[i]}`;
+}
+auditStep.oninput=()=>{auditPosition();draw();};
+function drawAudit(){
+ if(!auditOn.checked)return;
+ const selected=auditRows[auditPick.selectedIndex];
+ ctx.save();
+ ctx.lineWidth=2;
+ for(const a of auditRows){
+  if(selected?.group && a!==selected)continue;
+  const [x,y]=T(a.x,a.y);
+  if(a.tracks && a===auditRows[auditPick.selectedIndex]){
+   ctx.strokeStyle="#59eaffcc";ctx.lineWidth=2;
+   for(const track of a.tracks){
+    ctx.beginPath();
+    for(const p of track)ctx.lineTo(...T(...p));
+    ctx.stroke();
+   }
+   if(a.spawns){
+    for(const [oldPos,newPos] of a.tracks){
+     ctx.strokeStyle="#ff6558";ctx.beginPath();ctx.arc(...T(...oldPos),7,0,7);ctx.stroke();
+     ctx.fillStyle="#59eaff";ctx.beginPath();ctx.arc(...T(...newPos),4,0,7);ctx.fill();
+    }
+   }
+   for(const p of a.alerts){
+    ctx.strokeStyle="#ff6558";ctx.beginPath();ctx.arc(...T(...p),9,0,7);ctx.stroke();
+   }
+  }else if(!a.path&&!a.tracks){
+   ctx.strokeStyle=a.after?"#ff91db":"#ffca69";
+   ctx.strokeRect(x-8*scale,y-8*scale,16*scale,16*scale);
+  }else if(a.path&&a===auditRows[auditPick.selectedIndex]){
+   ctx.beginPath();
+   for(const p of a.path)ctx.lineTo(...T(...p));
+   ctx.strokeStyle="#111";ctx.lineWidth=6;ctx.stroke();
+   ctx.strokeStyle=a.ok?"#40ebff":"#ff8877";ctx.lineWidth=3;ctx.stroke();
+   ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(...T(...a.path[0]),5,0,7);ctx.fill();
+   const [gx,gy]=T(...a.goal);ctx.strokeRect(gx-6,gy-6,12,12);
+   for(const [tx,ty,wp] of a.skipped||[]){
+    const [sx,sy]=T(tx,ty);
+    ctx.beginPath();ctx.arc(sx,sy,8,0,7);
+    ctx.strokeStyle="#ffca69";ctx.lineWidth=2;ctx.stroke();
+    ctx.font="bold 12px sans-serif";ctx.textAlign="left";
+    ctx.fillStyle="#14161ee6";ctx.fillRect(sx+10,sy-11,ctx.measureText(wp).width+10,20);
+    ctx.fillStyle="#ffca69";ctx.fillText(wp,sx+15,sy+3);
+   }
+   if(a.times){
+    ctx.beginPath();ctx.arc(...T(...a.path[+auditStep.value]),7,0,7);
+    ctx.fillStyle="#ffd16b";ctx.fill();ctx.strokeStyle="#222";ctx.stroke();
+   }
+   ctx.lineWidth=2;
+  }
+ }
+ ctx.restore();
+}
+auditPick.onchange=()=>{
+ const a=auditRows[auditPick.selectedIndex];
+ if(!a)return;
+ auditInfo.textContent=a.note;
+ document.getElementById("auditPlayback").hidden=!a.times;
+ if(a.times){
+  auditStep.max=a.path.length-1;
+  auditStep.value=a.path.length-1;
+  auditPosition();
+ }
+ followName=null;
+ // Fit the trail in the visible map, clear of the controls and event log.
+ const width=Math.max(110,cv.width-300),height=Math.max(140,cv.height-108);
+ const points=a.path?[...a.path,a.goal,...(a.skipped||[])]:a.tracks?.flat();
+ const span=(i)=>points?Math.max(8,...points.map(p=>Math.abs(p[i]-(i?a.y:a.x))))*2+12:a.span;
+ const pad=a.skipped?.length?70:12;
+ scale=Math.max(.35,Math.min(12,(width-pad)/span(0),height/span(1)));
+ ox=a.x-(width-pad)/2/scale;
+ oy=a.y-height/2/scale;
+ draw();
+};
+auditOn.onchange=async()=>{
+ document.getElementById("auditPanel").hidden=!auditOn.checked;
+ if(!auditOn.checked){draw();return;}
+ if(!auditRows.length){
+  try{
+   const r=await fetch("stuck-audit.json",{cache:"no-store"});
+   auditRows=await r.json();
+   auditPick.replaceChildren();
+   let group;
+   for(const a of auditRows){
+    const label=a.group||"Earlier audit";
+    if(group?.label!==label){
+     group=document.createElement("optgroup");group.label=label;auditPick.append(group);
+    }
+    group.append(new Option(a.label));
+   }
+   const area=new URLSearchParams(location.search).get("area");
+   auditPick.selectedIndex=Math.max(0,auditRows.findIndex(a=>a.area===area));
+  }catch{auditInfo.textContent="Audit data unavailable.";return;}
+ }
+ if(auditOn.checked)auditPick.onchange();
+};
 // ---- stuck-bot detector ----------------------------------------------------
 // Track each bot's position across polls; a bot whose behavior SHOULD be
 // moving that hasn't changed tile in STUCK_SECS gets a pulsing red ring.
 // Catches wedged travelers/corpse-runners the in-game watchdogs gave up on.
 const STUCK_SECS=45;
-let lastPos={},stuckNames=new Set(),stuckBlink=false,stuckTimer=null,stuckCycle=0;
+let lastPos=Object.create(null),stuckNames=new Set(),stuckBlink=false,stuckTimer=null,stuckCycle=0;
+function stuckKey(e){return String(e.serial??e.n);}
 function shouldBeMoving(e){
+ if(e.navigating===false)return false;
+ // Older snapshots use the traveler role even for a completed visit.
+ if(e.b==="Traveler"&&e.navigating==null&&
+    (/^at /i.test(e.s||"")||/· arriving$/.test(e.s||"")))return false;
  if(e.b==="Traveler"||e.b==="CorpseReclaim")return true;
  // crawlers legitimately loiter (rooms, camping) — only exit-mode must progress
  if(e.b==="DungeonCrawler"&&e.s&&e.s.startsWith("climbing out"))return true;
@@ -1534,10 +1707,16 @@ function updateStuck(){
  stuckNames=new Set();
  for(const e of LIVE.entities){
   if(e.k!=="Bot"||!e.n)continue;
-  seen.add(e.n);
-  const p=lastPos[e.n];
-  if(!p||p.x!==e.x||p.y!==e.y)lastPos[e.n]={x:e.x,y:e.y,since:now};
-  else if(shouldBeMoving(e)&&now-p.since>STUCK_SECS*1000)stuckNames.add(e.n);
+  const key=stuckKey(e);
+  if(!shouldBeMoving(e))continue;
+  seen.add(key);
+  const p=lastPos[key];
+  if(!p||p.x!==e.x||p.y!==e.y||now-p.last>12000)
+   lastPos[key]={x:e.x,y:e.y,since:now,last:now};
+  else{
+   p.last=now;
+   if(now-p.since>STUCK_SECS*1000)stuckNames.add(key);
+  }
  }
  for(const n in lastPos)if(!seen.has(n))delete lastPos[n]; // died/logged out
  const el=document.getElementById("stuckCount");
@@ -1551,7 +1730,7 @@ function updateStuck(){
   clearInterval(stuckTimer);stuckTimer=null;}
 }
 function resetStuck(){
- lastPos={};stuckNames=new Set();stuckCycle=0;
+ lastPos=Object.create(null);stuckNames=new Set();stuckCycle=0;
  if(stuckTimer){clearInterval(stuckTimer);stuckTimer=null;}
  const el=document.getElementById("stuckCount");
  el.textContent="";el.style.color="#666";
@@ -1559,7 +1738,9 @@ function resetStuck(){
 document.getElementById("stuckCount").onclick=function(){
  if(!stuckNames.size)return;
  const arr=[...stuckNames];
- gotoBot(arr[stuckCycle++%arr.length]);};
+ const key=arr[stuckCycle++%arr.length];
+ const bot=LIVE.entities.find(e=>e.k==="Bot"&&stuckKey(e)===key);
+ if(bot){centerOn(bot.x,bot.y,Math.max(scale,6));showBotCard(bot);draw();}};
 document.getElementById("lStuck").onchange=function(){updateStuck();draw();};
 // ---- bot census ------------------------------------------------------------
 // Live head-count per behavior. Click a row to spotlight just that behavior
@@ -1745,6 +1926,30 @@ document.getElementById("genBots").onclick=function(){
  triggerInGame("/genbots","/genbots_status","regenerating bots in game...",
   a=>"regenerated bots: "+a.spawners+" spawner(s) placed",30);};
 goHome();
+if(new URLSearchParams(location.search).get("view")==="bots"){
+ document.title="UO Offline · Live map editor";
+ for(const id of ["lEdges","lWps","lDests","lSpawns","lPK","lHS"])
+  document.getElementById(id).checked=false;
+ document.getElementById("lZones").checked=true;
+ document.querySelectorAll(".lvF").forEach(c=>c.checked=c.dataset.k==="Bot");
+ const live=document.getElementById("lLive");
+ live.checked=true;
+ live.onchange();
+ if(new URLSearchParams(location.search).get("stalls")==="1"){
+  auditOn.checked=true;
+  document.getElementById("gLive").open=true;
+  document.getElementById("gLive").scrollIntoView({block:"start"});
+  if(img.complete){resize();auditOn.onchange();}
+  else img.addEventListener("load",()=>auditOn.onchange(),{once:true});
+ }
+}
+try{
+ const prefs=JSON.parse(localStorage.getItem("uo.zoneLayers"));
+ if(Array.isArray(prefs)&&prefs.length===3){
+  originals.checked=prefs[0];generated.checked=prefs[1];opacitySlider.value=prefs[2];
+ }
+}catch{}
+updateZoneLayers();
 loadData();
 
 // ---- side-panel: remember which groups are open, and keep controls reachable ----

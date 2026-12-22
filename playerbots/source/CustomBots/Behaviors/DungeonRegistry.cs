@@ -28,6 +28,36 @@ namespace Server.CustomBots
     public static class DungeonRegistry
     {
         // -------------------------------------------------------------------
+        // Room records often use zero even in sunken or raised caves. Keep
+        // the authored XY and arrival radius. A nearby surface on the
+        // painted floor beats a pit below an unstandable room marker.
+        internal static Point3D RoomSurface(Map map, Point3D p)
+        {
+            if (map != Map.Felucca || p.X < 5120 || p.Z != 0) return p;
+            var floor = ZoneRegistry.DungeonZoneAt(p);
+            if (Walkable.TryFindSeedZ(map, p.X, p.Y, p.Z, out int z))
+            {
+                var surface = new Point3D(p.X, p.Y, z);
+                if (ZoneRegistry.DungeonZoneAt(surface) != null)
+                    return surface;
+            }
+            // A marker just outside a hand-drawn outline may still have
+            // a valid approach within its two-tile room radius. At an
+            // outline edge require a known floor, never arbitrary ground.
+            for (int radius = 1; radius <= 2; radius++)
+            for (int dx = -radius; dx <= radius; dx++)
+            for (int dy = -radius; dy <= radius; dy++)
+            {
+                if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
+                var q = new Point3D(p.X + dx, p.Y + dy, p.Z);
+                if (ZoneRegistry.DungeonZoneAt(q) is { } adjacent && (floor == null || adjacent == floor) &&
+                    map.CanFit(q.X, q.Y, q.Z, Walkable.StandHeight, true, false) &&
+                    !ZoneFollower.HasTrigger(map, q)) return q;
+            }
+            return floor == null && Walkable.TryFindSeedZ(map, p.X, p.Y, p.Z, out int fallback)
+                ? new Point3D(p.X, p.Y, fallback) : p;
+        }
+
         // Is this mobile physically inside a dungeon? Region-based, so it
         // covers EVERY dungeon (not just ones with authored crawl points).
         // Wrapped so a missing/odd region setup fails CLOSED (not a dungeon)
@@ -187,7 +217,8 @@ namespace Server.CustomBots
                     {
                         continue;
                     }
-                    if (pts.Contains(d) || !ZoneRegistry.ZoneConnected(from, d.Location))
+                    var marker = d.Type == DestinationType.DungeonRoom ? d.ArrivalPoint ?? d.Location : d.Location;
+                    if (pts.Contains(d) || !ZoneRegistry.ZoneConnected(from, marker))
                     {
                         continue;
                     }
@@ -220,6 +251,15 @@ namespace Server.CustomBots
             // floor, which is what the crawl did before zones existed. A
             // wrong guess costs a stuck cycle; standing still costs the run.
             var pool = ReachablePoints(from);
+            // One polygon can cover several numbered patrol areas. Prefer
+            // rooms on the crawler's current level when represented. Keep
+            // unnumbered rooms, stair pads and walk-out exits available.
+            if (!exitMode && level > 0 && pool.Exists(p =>
+                p.Type == DestinationType.DungeonRoom && p.Level == level))
+            {
+                pool.RemoveAll(p => p.Type == DestinationType.DungeonRoom &&
+                    p.Level > 0 && p.Level != level);
+            }
             var pick = pool.Count > 0 ? RollFrom(pool, tier, exitMode, from, visited) : null;
             if (pick == null)
             {
@@ -232,6 +272,33 @@ namespace Server.CustomBots
             return pick;
         }
 
+        // This stock Hythloth branch lands outside the navigable T2A floors.
+        // Keep the record for audits, but never send a crawler or ghost there.
+        public static bool IsBlockedLanding(BotDestination point) =>
+            point.Target == new Point3D(6987, 805, 24);
+
+        // Three Lost Lands exits lack roads. Two Covetous exits share
+        // a sealed valley. Use the other mouths of those caves instead.
+        internal static bool IsRemoteExit(Point3D? target) =>
+            target == new Point3D(6013, 3786, 25) ||
+            target == new Point3D(5758, 2908, 15) ||
+            target == new Point3D(5208, 2322, 32) ||
+            target is { X: 2384, Y: >= 836 and <= 838, Z: 0 } ||
+            target is { X: >= 2420 and <= 2422, Y: 883, Z: 0 };
+
+        // Fire L2 has two overlapping elevations on a single floor.
+        // RoomPassage chooses the correct side for each room. Rolling the
+        // stair itself as a destination can target the far end through rock.
+        private static bool IsLedgePassage(BotDestination point) =>
+            point.Target is Point3D other &&
+            ChebyshevDist(point.Location, other) <= 8 &&
+            Math.Abs(point.Location.Z - other.Z) > 16;
+
+        // The Keep roof overlaps the ground corridor. The roof stair
+        // has no connected walk from the corridor underneath it.
+        internal static bool BelowKeepRoof(Point3D from, Point3D pad) =>
+            pad == new Point3D(5341, 1599, 40) && from.Z < 24;
+
         private static BotDestination RollFrom(
             List<BotDestination> pts, BotSkillTier tier, bool exitMode, Point3D from,
             HashSet<string> visited)
@@ -240,13 +307,23 @@ namespace Server.CustomBots
 
             if (exitMode)
             {
+                // On the isolated lower ledge, go up before seeking the
+                // main exit on the other side of the passage.
+                foreach (var p in pts)
+                {
+                    if (p.Type == DestinationType.DungeonDescend && IsLedgePassage(p) &&
+                        p.Target.Value.Z > p.Location.Z && ChebyshevDist(from, p.Location) <= 10 &&
+                        Math.Abs(from.Z - p.Location.Z) <= 8 &&
+                        ZoneRegistry.DungeonZoneAt(from) is { } here &&
+                        here == ZoneRegistry.DungeonZoneAt(p.Location)) return p;
+                }
                 // Seek THIS level's up-teleporter. Nearest one — the climb is
                 // a local reflex, not a planned route.
                 BotDestination best = null;
                 int bestDist = int.MaxValue;
                 foreach (var p in pts)
                 {
-                    if (p.Type != DestinationType.DungeonAscend) continue;
+                    if (p.Type != DestinationType.DungeonAscend || IsRemoteExit(p.Target)) continue;
                     int dist = ChebyshevDist(from, p.Location);
                     if (dist < bestDist)
                     {
@@ -268,7 +345,8 @@ namespace Server.CustomBots
                 // revolving-door breaker and the exit watchdog.
                 foreach (var p in pts)
                 {
-                    if (p.Type != DestinationType.DungeonDescend) continue;
+                    if (p.Type != DestinationType.DungeonDescend || IsBlockedLanding(p) ||
+                        IsRemoteExit(p.Target) || IsLedgePassage(p) || BelowKeepRoof(from, p.Location)) continue;
                     int dist = ChebyshevDist(from, p.Location);
                     if (dist < bestDist)
                     {
@@ -314,7 +392,9 @@ namespace Server.CustomBots
                         visited != null && visited.Contains(pts[i].Name)
                             ? VisitedRoomWeight
                             : RoomWeight,
-                    DestinationType.DungeonDescend => descendWeight,
+                    DestinationType.DungeonDescend => IsBlockedLanding(pts[i]) ||
+                        IsRemoteExit(pts[i].Target) || IsLedgePassage(pts[i]) ||
+                        BelowKeepRoof(from, pts[i].Location) ? 0.0 : descendWeight,
                     _                              => 0.0, // ascend excluded
                 };
                 weights[i] = w;

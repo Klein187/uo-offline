@@ -287,6 +287,21 @@ namespace Server.CustomBots
         // or an empty purse must not loop the bot at the counter.
         // Runtime-only — bots are transient.
         public DateTime NextSupplyErrandAt;
+        // Independent of shopping: a recent deposit must not delay an urgent refill.
+        public DateTime NextSupplyDepositAt;
+
+        // Transient references for the current life only.
+        internal HashSet<Item> ReplacementGear;
+        internal BaseWeapon LastStowedWeapon;
+
+        public override void OnItemRemoved(Item item)
+        {
+            base.OnItemRemoved(item);
+            if (item is BaseWeapon weapon)
+            {
+                LastStowedWeapon = weapon;
+            }
+        }
 
         // ---- Gear progression (IDEAS 4.3) ----
         //
@@ -407,8 +422,55 @@ namespace Server.CustomBots
             // over). Replaces any rolled shield; bots with two-handed
             // weapons (bows etc) go shieldless but are still in the war.
             EquipFactionShield();
+            SizeStartingHaul();
 
             Behavior = new IdleBehavior();
+        }
+
+        // Match StaminaSystem.ProcessPlayerMovement, including body weight.
+        internal int TravelCapacity => MaxWeight + Server.Misc.StaminaSystem.StonesOverweightAllowance
+            - Mobile.BodyWeight - TotalWeight;
+
+        private void SizeStartingHaul()
+        {
+            if (Class != BotClass.Miner && Class != BotClass.Lumberjack) return;
+            // Only the freshly rolled starter stash, before entering the world.
+            foreach (var item in Backpack.Items)
+            {
+                if (item is not (IronOre or Server.Items.Log)) continue;
+                while (item.Amount > 1 && TravelCapacity < 0) item.Amount--;
+            }
+        }
+
+        private DateTime _nextHaulCheck;
+
+        internal void BalanceHaul()
+        {
+            if (!Alive || TravelCapacity >= 0 || Core.Now < _nextHaulCheck ||
+                (Class != BotClass.Miner && Class != BotClass.Lumberjack) ||
+                Backpack == null || Map == null || Map == Map.Internal) return;
+
+            _nextHaulCheck = Core.Now.AddSeconds(5);
+            var banker = BotBanking.Enabled ? BotBanking.FindBanker(this) : null;
+            for (int i = Backpack.Items.Count - 1; i >= 0 && TravelCapacity < 0; i--)
+            {
+                var item = Backpack.Items[i];
+                if (!item.Movable || item is not (IronOre or Server.Items.Log or Server.Items.Board)) continue;
+                // A gatherer returning to the bank may have left its pack
+                // animal behind. Store only the harvest, using normal bank limits.
+                if (banker != null && InLOS(banker) && BankBox.TryDropItem(this, item, false))
+                {
+                    StuckTelemetry.Record(this, "haul_deposit", $"banked harvest, {TravelCapacity} spare");
+                    continue;
+                }
+                if (PackAnimal is not { Deleted: false } && !Map.CanSpawnMobile(X + 1, Y + 1, Z)) return;
+                var beast = BotPackAnimals.SpawnFor(this);
+                if (beast?.Backpack == null || !beast.Alive || beast.ControlMaster != this ||
+                    beast.Map != Map || !InRange(beast.Location, 2) || !InLOS(beast)) return;
+                int stones = item.PileWeight;
+                if (beast.Backpack.TryDropItem(this, item, false))
+                    StuckTelemetry.Record(this, "haul_transfer", $"{stones} stones to pack animal, {TravelCapacity} spare");
+            }
         }
 
         // -------------------------------------------------------------------
@@ -619,6 +681,21 @@ namespace Server.CustomBots
         // turn always succeeds — so by the time we get here the bot is
         // already facing d, which is the tile DoorHelper looks at.
         // -------------------------------------------------------------------
+        // ModernUO's Teleporter.OnMoveOver moves the player and returns
+        // false to cancel the ordinary step. Even a four-tile hop counts.
+        internal int WorldMoveSequence { get; private set; }
+
+        public override void MoveToWorld(Point3D newLocation, Map map)
+        {
+            var previous = Location;
+            var oldMap = Map;
+            base.MoveToWorld(newLocation, map);
+            if (Map != oldMap || Location != previous)
+            {
+                WorldMoveSequence++;
+            }
+        }
+
         public override bool Move(Direction d)
         {
             // Inside a dungeon, a crawler (or a hunt member following one)
@@ -630,7 +707,8 @@ namespace Server.CustomBots
                 return false;
             }
 
-            if (base.Move(d))
+            int before = WorldMoveSequence;
+            if (base.Move(d) || before != WorldMoveSequence)
             {
                 return true;
             }
@@ -642,6 +720,25 @@ namespace Server.CustomBots
 
         private bool StepsOntoUnwantedPad(Direction d)
         {
+            // Stock expansion portals point into empty space on the T2A map.
+            // Never let the normal stair refusal timeout strand a bot there.
+            if (Map == Map.Felucca && (Direction & Direction.Mask) == (d & Direction.Mask) &&
+                (Math.Abs(X - 6026) <= 1 || Math.Abs(X - 5304) <= 1))
+            {
+                int tx = X, ty = Y;
+                Server.Movement.Movement.Offset(d, ref tx, ref ty);
+                if ((tx == 6026 && ty is 196 or 197) || (tx == 5304 && ty == 676))
+                {
+                    foreach (var pad in Map.GetItemsInRange<Teleporter>(new Point3D(tx, ty, Z), 0))
+                    {
+                        if (pad.Active && pad.MapDest == Map.Felucca && Math.Abs(pad.Z - Z) <= 16 &&
+                            (pad.PointDest == new Point3D(6987, 805, 24) ||
+                             pad.PointDest == new Point3D(7109, 1097, 18)))
+                            return true;
+                    }
+                }
+            }
+
             var crawler = Behavior as DungeonCrawlerBehavior;
             if (crawler == null && !(Behavior is PartyMemberBehavior && DungeonRegistry.IsInDungeon(this)))
             {
@@ -666,6 +763,10 @@ namespace Server.CustomBots
                 {
                     continue;
                 }
+                // A crawler has an explicit pad follower. Repeated failed
+                // steps cannot authorize a transition, even in exit mode.
+                if (crawler != null) return true;
+
                 // A bot refused again and again has a route that really
                 // does cross the stair (a strip across a corridor). Let it
                 // through, as before, rather than stand there until the
@@ -745,6 +846,38 @@ namespace Server.CustomBots
         // they get the default Idle behavior and a random camera-facing
         // direction. No wall-hug attempt.
         // -------------------------------------------------------------------
+        // Legacy town spawners can select a sealed rooftop or fall back
+        // to their saved center below ground. Only adjust a fresh spawn,
+        // before its first trip, and only with proof of a walk to the road.
+        private void CheckTravelerSpawn(PlayerBotSpawner spawner)
+        {
+            // Spawners can run before the zone registry loads. The saved
+            // world and movement collision checks are available at this point.
+            if (Map != Server.Map.Felucca ||
+                Math.Abs(Z - Map.GetAverageZ(X, Y)) < 16) return;
+            ExitWalk.FindWayOut(this, Location, out _, out bool sealedIn, out _);
+            if (!sealedIn) return;
+
+            var bounds = spawner.SpawnBounds;
+            int probes = 0;
+            for (int radius = 0; radius <= 12; radius++)
+            for (int dx = -radius; dx <= radius; dx++)
+            for (int dy = -radius; dy <= radius; dy++)
+            {
+                if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
+                int x = X + dx, y = Y + dy;
+                if (x < bounds.Start.X || x >= bounds.End.X || y < bounds.Start.Y || y >= bounds.End.Y) continue;
+                int z = Map.GetAverageZ(x, y);
+                var at = new Point3D(x, y, z);
+                if (!Map.CanFit(x, y, z, 16, true, true)) continue;
+                if (++probes > 12) return;
+                if (ExitWalk.FindWayOut(this, at, out var road, out _, out _) == null) continue;
+                Console.WriteLine($"[spawn] traveler {Location} -> {at} near {road.Name}");
+                MoveToWorld(at, Map);
+                return;
+            }
+        }
+
         public override void OnAfterSpawn()
         {
             base.OnAfterSpawn();
@@ -757,6 +890,8 @@ namespace Server.CustomBots
             if (Spawner is PlayerBotSpawner pbs)
             {
                 behaviorName = pbs.BehaviorName;
+                if (behaviorName == "Traveler" && pbs is not FixedRoleBotSpawner)
+                    CheckTravelerSpawn(pbs);
 
                 // An artisan spawner pins a specific class by encoding it in
                 // the behavior name as "Crafter:<Class>" (e.g. "Crafter:Smith"),
@@ -833,8 +968,7 @@ namespace Server.CustomBots
                 // Full re-derive: the constructor rolled a random class's
                 // gear and skills. Strip both, apply the PK template (Red
                 // Mage / field PK with Tracking+Hiding), re-stat, re-outfit
-                // as the real class — then the murderer's extras (explosion
-                // pots, trapped pouches).
+                // as the real class with its PK field kit.
                 StripGearAndPack();
                 ResetSkills();
                 ApplySkillTemplate(BotSkillTemplates.RollPKTemplate(Class));
@@ -844,7 +978,6 @@ namespace Server.CustomBots
                 {
                     EquipmentTable.EquipTankMageWeapon(this, SkillTier);
                 }
-                EquipmentTable.AddPKExtras(this, SkillTier);
 
                 // Reds run in gangs, period — pack hunts need a crew.
                 if (Spawner != null)

@@ -1438,7 +1438,7 @@
     {
       "Name": "estbritrd 44",
       "X": 1585,
-      "Y": 1576,
+      "Y": 1573,
       "Z": 20,
       "Connects": [
         "Rec 4.3",
@@ -2513,7 +2513,7 @@
     {
       "Name": "WP 76",
       "X": 1466,
-      "Y": 2127,
+      "Y": 2128,
       "Z": 0,
       "Connects": [
         "WP 75",
@@ -4401,7 +4401,7 @@
     {
       "Name": "WP 268",
       "X": 997,
-      "Y": 1905,
+      "Y": 1906,
       "Z": 0,
       "Connects": [
         "WP 267",
@@ -4801,7 +4801,7 @@
     {
       "Name": "WP 307",
       "X": 883,
-      "Y": 1212,
+      "Y": 1211,
       "Z": 0,
       "Connects": [
         "WP 306",
@@ -7398,7 +7398,7 @@
       "Y": 1292,
       "Z": 0,
       "Connects": [
-        "WP 1405",
+        "Britain foothills 542-1405",
         "WP 541",
         "WP 543",
         "WP 544"
@@ -7459,7 +7459,7 @@
       "Y": 1222,
       "Z": 0,
       "Connects": [
-        "WP 1404",
+        "Britain foothills 547-1404",
         "WP 546",
         "WP 548"
       ]
@@ -7617,7 +7617,7 @@
     {
       "Name": "WP 563",
       "X": 1355,
-      "Y": 1097,
+      "Y": 1098,
       "Z": 0,
       "Connects": [
         "WP 562",
@@ -7869,7 +7869,8 @@
       "Z": 0,
       "Connects": [
         "WP 586",
-        "WP 588"
+        "WP 588",
+        "Britain mine trail 1"
       ]
     },
     {
@@ -9871,9 +9872,9 @@
     },
     {
       "Name": "WP 784",
-      "X": 2981,
-      "Y": 738,
-      "Z": 0,
+      "X": 2980,
+      "Y": 737,
+      "Z": 21,
       "Connects": [
         "WP 785"
       ]
@@ -15205,7 +15206,8 @@
       "Y": 696,
       "Z": 0,
       "Connects": [
-        "WP 1295"
+        "WP 1295",
+        "WP 1297"
       ]
     },
     {
@@ -15214,7 +15216,8 @@
       "Y": 696,
       "Z": 0,
       "Connects": [
-        "WP 1298"
+        "WP 1298",
+        "WP 1296"
       ]
     },
     {
@@ -17359,7 +17362,7 @@
     {
       "Name": "Moonglow Road 8",
       "X": 4465,
-      "Y": 1180,
+      "Y": 1178,
       "Z": 0,
       "Connects": [
         "Moonglow Road 9",
@@ -17369,7 +17372,7 @@
     {
       "Name": "Moonglow Road 9",
       "X": 4472,
-      "Y": 1180,
+      "Y": 1178,
       "Z": 0,
       "Connects": [
         "Moonglow Road 8"
@@ -19384,7 +19387,7 @@
     },
     {
       "Name": "Terathan Keep L1 WP 5",
-      "X": 5340,
+      "X": 5341,
       "Y": 1601,
       "Z": 0,
       "Connects": [
@@ -27337,9 +27340,9 @@
     },
     {
       "Name": "Terathan Keep L2 WP 13",
-      "X": 5444,
+      "X": 5443,
       "Y": 3132,
-      "Z": 0,
+      "Z": -60,
       "Connects": [
         "Terathan Keep L2 WP 23"
       ]
@@ -27424,9 +27427,9 @@
     },
     {
       "Name": "Terathan Keep L2 WP 22",
-      "X": 5439,
+      "X": 5438,
       "Y": 3113,
-      "Z": 0,
+      "Z": -60,
       "Connects": [
         "Terathan Keep L2 WP 2 B",
         "Terathan Keep L2 WP 23"
@@ -27740,7 +27743,7 @@
       "Name": "Despise L2 WP 4",
       "X": 5503,
       "Y": 569,
-      "Z": 0,
+      "Z": 51,
       "Connects": [
         "Despise L2 WP 1"
       ]
@@ -31686,7 +31689,7 @@
     {
       "Name": "Wrong L2 WP 19",
       "X": 5691,
-      "Y": 527,
+      "Y": 528,
       "Z": 0,
       "Connects": [
         "Wrong L2 WP 11"
@@ -37438,9 +37441,9 @@
     },
     {
       "Name": "Hythloth Approach 36",
-      "X": 4719,
-      "Y": 3820,
-      "Z": 40,
+      "X": 4722,
+      "Y": 3819,
+      "Z": 0,
       "Connects": [
         "Hythloth Approach 35",
         "Hythloth Approach 37"
@@ -37448,9 +37451,9 @@
     },
     {
       "Name": "Hythloth Approach 37",
-      "X": 4720,
-      "Y": 3811,
-      "Z": 40,
+      "X": 4722,
+      "Y": 3814,
+      "Z": 0,
       "Connects": [
         "Hythloth Approach 36"
       ]
@@ -38354,11 +38357,12 @@
     },
     {
       "Name": "Wrong Approach 28",
-      "X": 2045,
+      "X": 2044,
       "Y": 221,
-      "Z": 54,
+      "Z": 14,
       "Connects": [
-        "Wrong Approach 27"
+        "Wrong Approach 27",
+        "Wrong Approach 29"
       ]
     },
     {
@@ -38366,7 +38370,9 @@
       "X": 2042,
       "Y": 217,
       "Z": 14,
-      "Connects": []
+      "Connects": [
+        "Wrong Approach 28"
+      ]
     },
     {
       "Name": "Shame Approach 1",
@@ -40076,7 +40082,7 @@
         "WP 544",
         "WP 545",
         "WP 546",
-        "WP 547"
+        "Britain foothills 547-1404"
       ]
     },
     {
@@ -40086,8 +40092,8 @@
       "Z": 0,
       "Connects": [
         "WP 1404",
-        "WP 1406",
-        "WP 542"
+        "Britain foothills 1405-1406",
+        "Britain foothills 542-1405"
       ]
     },
     {
@@ -40096,7 +40102,7 @@
       "Y": 1290,
       "Z": 0,
       "Connects": [
-        "WP 1405",
+        "Britain foothills 1405-1406",
         "WP 1407"
       ]
     },
@@ -40793,6 +40799,427 @@
         "Nujel'm Road 14",
         "Nujel'm Road 22"
       ]
+    },
+    {
+      "Name": "Britain foothills 542-1405",
+      "X": 1323,
+      "Y": 1276,
+      "Z": 0,
+      "Connects": [
+        "WP 542",
+        "WP 1405"
+      ]
+    },
+    {
+      "Name": "Britain foothills 547-1404",
+      "X": 1340,
+      "Y": 1235,
+      "Z": 0,
+      "Connects": [
+        "WP 547",
+        "WP 1404"
+      ]
+    },
+    {
+      "Name": "Britain foothills 1405-1406",
+      "X": 1294,
+      "Y": 1275,
+      "Z": 0,
+      "Connects": [
+        "WP 1405",
+        "WP 1406"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 1",
+      "X": 5908,
+      "Y": 18,
+      "Z": 44,
+      "Connects": [
+        "Hythloth L1 passage 2"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 2",
+      "X": 5921,
+      "Y": 27,
+      "Z": 44,
+      "Connects": [
+        "Hythloth L1 passage 1",
+        "Hythloth L1 passage 3"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 3",
+      "X": 5924,
+      "Y": 39,
+      "Z": 44,
+      "Connects": [
+        "Hythloth L1 passage 2",
+        "Hythloth L1 passage 28"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 4",
+      "X": 5925,
+      "Y": 50,
+      "Z": 22,
+      "Connects": [
+        "Hythloth L1 passage 5",
+        "Hythloth L1 passage 6",
+        "Hythloth L1 passage 29"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 5",
+      "X": 5913,
+      "Y": 53,
+      "Z": 22,
+      "Connects": [
+        "Hythloth L1 passage 4"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 6",
+      "X": 5944,
+      "Y": 51,
+      "Z": 22,
+      "Connects": [
+        "Hythloth L1 passage 4",
+        "Hythloth L1 passage 9",
+        "Hythloth L1 passage 30"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 7",
+      "X": 5952,
+      "Y": 27,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 8"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 8",
+      "X": 5964,
+      "Y": 29,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 7",
+        "Hythloth L1 passage 9"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 9",
+      "X": 5965,
+      "Y": 50,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 6",
+        "Hythloth L1 passage 8",
+        "Hythloth L1 passage 13"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 10",
+      "X": 5985,
+      "Y": 50,
+      "Z": 22,
+      "Connects": [
+        "Hythloth L1 passage 11",
+        "Hythloth L1 passage 12",
+        "Hythloth L1 passage 31"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 11",
+      "X": 5988,
+      "Y": 30,
+      "Z": 22,
+      "Connects": [
+        "Hythloth L1 passage 10"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 12",
+      "X": 5990,
+      "Y": 62,
+      "Z": 22,
+      "Connects": [
+        "Hythloth L1 passage 10"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 13",
+      "X": 5964,
+      "Y": 66,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 9",
+        "Hythloth L1 passage 14",
+        "Hythloth L1 passage 22"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 14",
+      "X": 5967,
+      "Y": 78,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 13",
+        "Hythloth L1 passage 15",
+        "Hythloth L1 passage 18"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 15",
+      "X": 5981,
+      "Y": 82,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 14",
+        "Hythloth L1 passage 16"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 16",
+      "X": 5993,
+      "Y": 84,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 15",
+        "Hythloth L1 passage 17"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 17",
+      "X": 5995,
+      "Y": 106,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 16"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 18",
+      "X": 5964,
+      "Y": 97,
+      "Z": 7,
+      "Connects": [
+        "Hythloth L1 passage 14",
+        "Hythloth L1 passage 19"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 19",
+      "X": 5954,
+      "Y": 97,
+      "Z": 22,
+      "Connects": [
+        "Hythloth L1 passage 18",
+        "Hythloth L1 passage 20",
+        "Hythloth L1 passage 21"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 20",
+      "X": 5942,
+      "Y": 100,
+      "Z": 22,
+      "Connects": [
+        "Hythloth L1 passage 19"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 21",
+      "X": 5948,
+      "Y": 78,
+      "Z": 22,
+      "Connects": [
+        "Hythloth L1 passage 19"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 22",
+      "X": 5946,
+      "Y": 66,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 13",
+        "Hythloth L1 passage 23"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 23",
+      "X": 5931,
+      "Y": 66,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 22",
+        "Hythloth L1 passage 24"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 24",
+      "X": 5931,
+      "Y": 82,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 23",
+        "Hythloth L1 passage 25"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 25",
+      "X": 5916,
+      "Y": 83,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 24",
+        "Hythloth L1 passage 26"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 26",
+      "X": 5914,
+      "Y": 98,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 25",
+        "Hythloth L1 passage 27"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 27",
+      "X": 5908,
+      "Y": 105,
+      "Z": 0,
+      "Connects": [
+        "Hythloth L1 passage 26"
+      ]
+    },
+    {
+      "Name": "Britain mine trail 1",
+      "X": 1761,
+      "Y": 1286,
+      "Z": 0,
+      "Connects": [
+        "WP 587",
+        "Britain mine trail 2"
+      ]
+    },
+    {
+      "Name": "Britain mine trail 2",
+      "X": 1741,
+      "Y": 1271,
+      "Z": 0,
+      "Connects": [
+        "Britain mine trail 1",
+        "Britain mine trail 3"
+      ]
+    },
+    {
+      "Name": "Britain mine trail 3",
+      "X": 1721,
+      "Y": 1256,
+      "Z": 0,
+      "Connects": [
+        "Britain mine trail 2",
+        "Britain mine trail 4"
+      ]
+    },
+    {
+      "Name": "Britain mine trail 4",
+      "X": 1701,
+      "Y": 1241,
+      "Z": 0,
+      "Connects": [
+        "Britain mine trail 3",
+        "Britain mine trail 5"
+      ]
+    },
+    {
+      "Name": "Britain mine trail 5",
+      "X": 1681,
+      "Y": 1226,
+      "Z": 0,
+      "Connects": [
+        "Britain mine trail 4",
+        "Britain mine trail 6"
+      ]
+    },
+    {
+      "Name": "Britain mine trail 6",
+      "X": 1661,
+      "Y": 1211,
+      "Z": 0,
+      "Connects": [
+        "Britain mine trail 5",
+        "Britain mine trail 7"
+      ]
+    },
+    {
+      "Name": "Britain mine trail 7",
+      "X": 1645,
+      "Y": 1194,
+      "Z": 0,
+      "Connects": [
+        "Britain mine trail 6"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 28",
+      "X": 5921,
+      "Y": 43,
+      "Z": 31,
+      "Connects": [
+        "Hythloth L1 passage 3",
+        "Hythloth L1 passage 29"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 29",
+      "X": 5921,
+      "Y": 45,
+      "Z": 22,
+      "Connects": [
+        "Hythloth L1 passage 28",
+        "Hythloth L1 passage 4"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 30",
+      "X": 5957,
+      "Y": 51,
+      "Z": 22,
+      "Connects": [
+        "Hythloth L1 passage 6",
+        "Hythloth L1 passage 31"
+      ]
+    },
+    {
+      "Name": "Hythloth L1 passage 31",
+      "X": 5972,
+      "Y": 51,
+      "Z": 22,
+      "Connects": [
+        "Hythloth L1 passage 30",
+        "Hythloth L1 passage 10"
+      ]
+    },
+    {
+      "Name": "Shame L3 isolated platform",
+      "X": 5536,
+      "Y": 170,
+      "Z": 2,
+      "Connects": []
+    },
+    {
+      "Name": "Fire L1 south exit passage",
+      "X": 5900,
+      "Y": 1402,
+      "Z": 37,
+      "Connects": []
     }
   ]
 }

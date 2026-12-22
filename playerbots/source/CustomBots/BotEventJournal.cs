@@ -275,6 +275,7 @@ namespace Server.CustomBots
                 case DestinationType.VendorBowyer:
                 case DestinationType.VendorAlchemist:
                 case DestinationType.VendorWeaponer:
+                case DestinationType.VendorTavern:
                 case DestinationType.VendorProvisioner:
                     if (!string.IsNullOrEmpty(d.City))
                     {
