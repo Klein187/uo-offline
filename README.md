@@ -17,6 +17,12 @@ Built on [ModernUO](https://github.com/modernuo/ModernUO) and [ClassicUO](https:
 
 Newest first.
 
+- **Bots can cut through the woods.** They still favor roads, but they can cross forests and open ground between towns. New routes cover more of the mainland and islands, and bots can take a detour when something blocks their path.
+- **Better footing in dungeons.** Bots check the height of ramps and ledges in Destard, Fire and Terathan Keep. They also steer clear of several teleporters that used to leave them stranded in Hythloth.
+- **Blues can come to your rescue.** If a red PK attacks you, a nearby blue bot may join the fight or help patch you up.
+- **Reds look after themselves.** Red PKs are better at following a fleeing target. Wounded or poisoned casters can stop looting to heal or cure themselves.
+- **Bots bank spare gear.** Fighters can put extra weapons and armor in the bank and come back for replacements after they die. Bots also make better use of bandages in combat and restock supplies when they run low.
+- **Fixed a crash near corpses.** The server can now show you a corpse even when its equipment list is missing or incomplete.
 - **Reds stay out of the moongate guard zones.** A red on a long walk could take the moongate shortcut like anyone else. Every public gate has its own guard zone, so the red walked in and the guards killed it. The Compassion and Sacrifice shrine reds came up the road west of the Minoc gate every few minutes, and a player waiting there got their loot. Reds never take the gate shortcut now. They also stop chasing anyone who runs under the guards, and they leave a body that falls inside a guard zone.
 - **Up to 30 followers.** T2A had no follower limit. The limit of 5 is an Age of Shadows rule. Players now get 30 slots, enough for ten dragons, set again each time you log in. The higher limit also lets you claim more pets from the stables and buy more animals, and it covers summoned creatures too. Bots keep 5.
 - **House spots fill once.** A spot used to get more houses on every restart if it had room. It fills the first time the server sees it now, and restarts leave it alone.
