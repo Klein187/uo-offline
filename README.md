@@ -1,3 +1,7 @@
+THERE IS NOW A DISCORD WHERE YOU CAN REPORT BUGS/SUGGESTIONS AND FOLLOW ONGOING UPDATES: https://discord.gg/nPArRQ8ku
+
+
+
 # UO Offline
 
 A single-player Ultima Online shard that runs entirely on your own machine. Works on **Windows, Linux, and the Steam Deck**. One installer sets everything up, and after it finishes you never need the internet again.
