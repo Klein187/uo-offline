@@ -1,17 +1,17 @@
-I hope everyone is having a Merry Christmas and Happy Holidays! I will be ramping up updates to the game after the holidays. I would like to thank Wild Imagination for the bug reports and encourage all of you to message me on reddit or use the github to report any bugs or features you would like. Thanks!
+**Join our Discord!**
+https://discord.gg/nPArRQ8ku
 
-I am currently working on a new way of bot navigation that I believe will vastly improve how they travel. Updates will slow down because of this as I have to manually place a lot of things.
+Report bugs, suggest features, share your adventures and follow ongoing development!
 
--red PKs no longer walk into the guards at the Minoc/Vesper moongate and give away free loot
--red PKs won't chase you into the guards or loot bodies inside them anymore
--tamers can have up to 30 pets now instead of 5, like T2A
+**What's New**
 
-Last update:
--house spots fill once when you draw them, restarts don't add houses anymore
--fixed getting disconnected a few seconds after logging in as admin
--bot houses decay now, the owners go home to refresh them
--a few houses never get an owner and fall down on their own
--house spots get as many houses as fit, not just 10
--more house types and sizes, and the insides are furnished to fit the owner
--the map editor shows in green where a house can go
--more roads drawn for the new navigation
+The new bot navigation system is here! Bots can now travel across open terrain, through forests and between towns without being restricted to predefined roads.
+
+- Improved dungeon navigation and exploration.
+- Expanded travel routes across the mainland and islands.
+- Blue bots can now come to your rescue when attacked by PKs.
+- Improved combat, healing, bandaging and pursuit behavior.
+- Bots now manage their equipment, bank supplies and restock more intelligently.
+- Improved red PK behavior and looting.
+- Fixed several issues that caused bots to get stuck.
+- Various bug fixes and stability improvements.
