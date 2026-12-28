@@ -350,6 +350,12 @@ namespace Server.CustomBots
         // Turn, then step (a Move in a new direction only turns), running.
         private static bool TryStep(PlayerBot bot, Direction dir)
         {
+            // Winded and between two walking steps: on its way, not blocked.
+            if (bot.CatchingBreath)
+            {
+                return true;
+            }
+
             var from = bot.Location;
             if ((bot.Direction & Direction.Mask) != (dir & Direction.Mask))
             {

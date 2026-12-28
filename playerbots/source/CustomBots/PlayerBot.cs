@@ -283,6 +283,16 @@ namespace Server.CustomBots
         // PackAnimal: restarts sweep strays, deletion releases it.
         public Server.Mobiles.BaseCreature CombatPet;
 
+        // ---- A red and its bank box (RedStash) ----
+        //
+        // Saved with the bot (v10). StashSeeded: the box has had its
+        // starting stash. LootToBank: carrying something off a kill that
+        // belongs in the box. NeedsKit: came back from the dead without its
+        // gear.
+        public bool StashSeeded;
+        public bool LootToBank;
+        public bool NeedsKit;
+
         // Supply-errand cooldown (see BotSupplies): a failed shopping trip
         // or an empty purse must not loop the bot at the counter.
         // Runtime-only — bots are transient.
@@ -430,6 +440,25 @@ namespace Server.CustomBots
         // Match StaminaSystem.ProcessPlayerMovement, including body weight.
         internal int TravelCapacity => MaxWeight + Server.Misc.StaminaSystem.StonesOverweightAllowance
             - Mobile.BodyWeight - TotalWeight;
+
+        // Loot limit. A container's CheckHold only asks whether the PACK
+        // has room, which is more than the bot can carry, and an overloaded
+        // bot cannot run at all. The margin keeps a Weaken or Curse from
+        // rooting a full one.
+        private const int LootMargin = 40;
+
+        internal bool CanCarry(Item item) =>
+            item.PileWeight + item.TotalWeight <= TravelCapacity - LootMargin;
+
+        // Below this a run costs stamina on every step, and at nothing the
+        // engine refuses to run at all. A horse does its own breathing.
+        internal bool HasWind =>
+            Mounted || Stam > StamMax * Server.Misc.StaminaSystem.AdditionalLossWhenBelow;
+
+        // A winded bot walks (see Move). Step timers beat at running pace,
+        // so they wait this out between steps.
+        private DateTime _nextWalkStep;
+        internal bool CatchingBreath => Core.Now < _nextWalkStep;
 
         private void SizeStartingHaul()
         {
@@ -650,6 +679,25 @@ namespace Server.CustomBots
             }
         }
 
+        // Somebody built just like this bot and dressed by the same roll.
+        // The caller takes what it wants off it and deletes it.
+        internal PlayerBot RollTwin()
+        {
+            var twin = new PlayerBot(Class, SkillTier) { Female = Female, Body = Body, Kills = Kills };
+            twin.StripGearAndPack();
+            for (int i = 0; i < Skills.Length; i++)
+            {
+                twin.Skills[i].Base = Skills[i].Base;
+            }
+            twin.ApplyClassStats();
+            EquipmentTable.RollOutfit(twin, Class, SkillTier);
+            if (Class == BotClass.Mage)
+            {
+                EquipmentTable.EquipTankMageWeapon(twin, SkillTier);
+            }
+            return twin;
+        }
+
         public PlayerBot(Serial serial) : base(serial)
         {
             // State restored in Deserialize.
@@ -707,14 +755,31 @@ namespace Server.CustomBots
                 return false;
             }
 
-            int before = WorldMoveSequence;
-            if (base.Move(d) || before != WorldMoveSequence)
+            // Fights, escapes and followers only ever ask to run, so a bot
+            // out of stamina stood still until it died. Walk instead.
+            bool winded = (d & Direction.Running) != 0 && !HasWind;
+            if (winded)
             {
-                return true;
+                d &= ~Direction.Running;
             }
 
-            // Blocked. If it was a closed door, open it and take the step.
-            return DoorHelper.TryOpenAhead(this, d) && base.Move(d);
+            var from = Location;
+            int before = WorldMoveSequence;
+
+            // Blocked? If it was a closed door, open it and take the step.
+            if (!base.Move(d) && before == WorldMoveSequence &&
+                !(DoorHelper.TryOpenAhead(this, d) && base.Move(d)))
+            {
+                return false;
+            }
+
+            if (winded && Location != from)
+            {
+                // Slightly early, so timer jitter does not cost a whole beat.
+                _nextWalkStep = Core.Now +
+                    TimeSpan.FromMilliseconds(ComputeMovementSpeed(d, false) - 25);
+            }
+            return true;
         }
 
 
@@ -1260,7 +1325,7 @@ namespace Server.CustomBots
         {
             base.Serialize(writer);
 
-            writer.Write(9);                                       // version
+            writer.Write(10);                                      // version
             writer.Write(IsBot);
             writer.Write(_behavior?.SerializableName ?? "Idle");
             Personality.Write(writer);
@@ -1273,6 +1338,9 @@ namespace Server.CustomBots
             writer.Write(Regular);                                 // v8
             writer.Write(OfflineSince);                            // v8
             writer.Write(HomeCity ?? "");                          // v9
+            writer.Write(StashSeeded);                             // v10
+            writer.Write(LootToBank);                              // v10
+            writer.Write(NeedsKit);                                // v10
         }
 
         public override void Deserialize(IGenericReader reader)
@@ -1350,6 +1418,12 @@ namespace Server.CustomBots
             if (version >= 9)
             {
                 HomeCity = reader.ReadString();
+            }
+            if (version >= 10)
+            {
+                StashSeeded = reader.ReadBool();
+                LootToBank = reader.ReadBool();
+                NeedsKit = reader.ReadBool();
             }
 
             // Migrate legacy Crafter-class bots (saved before the split into

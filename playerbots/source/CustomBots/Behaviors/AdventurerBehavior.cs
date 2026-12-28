@@ -261,10 +261,15 @@ namespace Server.CustomBots
         // and only about half the times the cooldown is up.
         private const int    TankMageRoomMana   = 20;
         private const double TankMageRoomChance = 0.5;
+        private static readonly TimeSpan TankMageRoomTime = TimeSpan.FromSeconds(1.0);
+        private static readonly TimeSpan TankMageSwingTime = TimeSpan.FromSeconds(4.0);
+        private const int    TankMageCastGap    = 4; // the gap it pretends to have
+        private DateTime _roomUntil = DateTime.MinValue;
+        private DateTime _nextRoomAt = DateTime.MinValue;
 
         // FLEE MODE — when set, the bot is running for its life. The fast
         // loop drops everything else and sprints directly away from this
-        // threat with double-steps. Triggered when HP falls below the
+        // threat at running speed. Triggered when HP falls below the
         // retreat threshold. _fleeUntil bounds it so a bot that has gotten
         // clear eventually stops and resumes normal behavior.
         private Mobile   _fleeFrom;
@@ -274,6 +279,18 @@ namespace Server.CustomBots
         // from one monster (see the withdraw check on the decision tick),
         // so the mode can't be inferred from _fleeFrom being set.
         private bool     _fleeing;
+
+        // LAST STAND. Fleeing stops the bot fighting, on the promise that
+        // its feet will do the work. When they cannot (winded with
+        // something on its heels, or not a tile gained in two seconds) it
+        // turns and fights for a while, then tries running again.
+        private static readonly TimeSpan StandTime = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan CorneredAfter = TimeSpan.FromSeconds(2);
+        private const int CaughtRange = 3;
+        private DateTime _standUntil = DateTime.MinValue;
+        private DateTime _lastFleeStep;
+        private DateTime _lastFleeBeat;
+        private Point3D  _lastFleeSpot;
 
         // FIGHTING RETREAT. Set by StartFlee after looking the pack over:
         // true when nothing in it is beyond the bot on its own, so the
@@ -547,6 +564,7 @@ namespace Server.CustomBots
             _pullUntil = DateTime.MinValue;
             _nextWithdrawAt = DateTime.MinValue;
             _gambling = false;
+            _standUntil = DateTime.MinValue;
             ClearEscapeRoute();
             ClearCast();
             _nextCastAllowed = DateTime.MinValue;
@@ -1350,7 +1368,8 @@ namespace Server.CustomBots
         // [CombatDebug on|off (no rebuild needed).
         public static bool CombatDebug = true;
 
-        private void BeginCast(PlayerBot bot, Mobile foe, bool pointBlank = false)
+        // gap: pick a spell as if the foe stood this far off.
+        private void BeginCast(PlayerBot bot, Mobile foe, bool pointBlank = false, int gap = 0)
         {
             // Live foe required.
             if (foe == null || foe.Deleted || !foe.Alive || foe.Map != bot.Map)
@@ -1368,7 +1387,7 @@ namespace Server.CustomBots
             }
 
             double magery = bot.Skills[SkillName.Magery].Base;
-            int foeDist = TileDist(bot, foe.Location);
+            int foeDist = Math.Max(gap, TileDist(bot, foe.Location));
 
             // INSIDE SWING RANGE: first circle only.
             //
@@ -1753,10 +1772,10 @@ namespace Server.CustomBots
         {
             if (_castInProgress || bot.Spell != null) return;
 
-            if (bot.FindItemOnLayer(Layer.TwoHanded) is BaseWeapon ||
-                bot.FindItemOnLayer(Layer.OneHanded) is BaseWeapon)
+            if ((bot.FindItemOnLayer(Layer.TwoHanded) ?? bot.FindItemOnLayer(Layer.OneHanded)) is BaseWeapon held)
             {
-                return; // already armed
+                CombatAid.Draw(bot, held); // armed, once the book is away
+                return;
             }
 
             var pack = bot.Backpack;
@@ -1766,7 +1785,7 @@ namespace Server.CustomBots
             {
                 if (item is BaseWeapon w && w.Skill == _tankSkill)
                 {
-                    bot.EquipItem(w);
+                    CombatAid.Draw(bot, w);
                     return;
                 }
             }
@@ -3084,8 +3103,8 @@ namespace Server.CustomBots
             }
 
             // ===== FLEE MODE — running for its life =====
-            // Overrides all combat. The bot sprints directly away from the
-            // threat with double-steps and uses any healing it has. It
+            // Overrides all combat. The bot runs from the threat at normal
+            // running speed and uses any healing it has. It
             // keeps fleeing until it's well clear or the flee timer runs
             // out, then resumes normal behavior.
             if (_fleeing)
@@ -3109,6 +3128,15 @@ namespace Server.CustomBots
                 int clearAt = SightRange + 4 + (_hunted ? 10 : 0);
                 bool monstersClear = !near.Any || near.NearestDist >= clearAt;
                 bool chaserClear   = fromGone || fromDist >= clearAt;
+
+                // Out of time with the chaser still there and the wounds no
+                // better: keep going. Ending the flee here only stood the
+                // bot still until its next decision sent it running again.
+                if (!chaserClear && Core.Now >= _fleeUntil && TooHurtToStart(bot, 1))
+                {
+                    StartFlee(bot, _fleeFrom);
+                    return;
+                }
 
                 if (monstersClear && chaserClear || Core.Now >= _fleeUntil)
                 {
@@ -3154,6 +3182,8 @@ namespace Server.CustomBots
 
                 if (bot.Frozen) bot.Frozen = false;
 
+                FinishSpellOnTheRun(bot);
+
                 // ROOTED, not stuck. A bot mid-cast (its own heal) or held
                 // by a Paralyze cannot take a step, and the route below
                 // counted every such tick as a stall: six of them — one
@@ -3161,7 +3191,24 @@ namespace Server.CustomBots
                 // blind into whatever was there. Half of all surface escapes
                 // ended that way. Standing still is the engine's doing; the
                 // route is still good, so keep it and wait to be free.
+                if (bot.Location != _lastFleeSpot)
+                {
+                    _lastFleeSpot = bot.Location;
+                    _lastFleeStep = Core.Now;
+                }
+                else if (bot.Paralyzed || bot.Spell is { IsCasting: true })
+                {
+                    // Held is not cornered: the clock waits, but does not
+                    // start over, or a pinned healer would never turn.
+                    _lastFleeStep += Core.Now - _lastFleeBeat;
+                }
+                _lastFleeBeat = Core.Now;
                 if (bot.Spell != null || bot.Paralyzed)
+                {
+                    return;
+                }
+
+                if (TryLastStand(bot))
                 {
                     return;
                 }
@@ -3169,6 +3216,12 @@ namespace Server.CustomBots
                 // THE TURN. Running has strung the pack out and the one in
                 // front is alone: stop and take it.
                 if (TryTurnOnStraggler(bot, fromGone ? null : _fleeFrom))
+                {
+                    return;
+                }
+
+                // Winded: walking, so wait for the next step to come due.
+                if (bot.CatchingBreath)
                 {
                     return;
                 }
@@ -3232,14 +3285,11 @@ namespace Server.CustomBots
                 }
 
                 // BLIND SPRINT — the fallback, and the only option on
-                // ground with no waypoints near it. Double-stepped so the
-                // bot genuinely outpaces a same-speed pursuer, and aimed
-                // away from the CENTRE OF THE PACK rather than away from
-                // whichever single monster triggered the retreat.
-                var out1 = bot.GetDirectionTo(away);
-                StepAwayFrom(bot, out1);
-                var out2 = bot.GetDirectionTo(away);
-                StepAwayFrom(bot, out2);
+                // ground with no waypoints near it. One step a beat, the
+                // same running speed as a player, and aimed away from the
+                // CENTRE OF THE PACK rather than away from whichever
+                // single monster triggered the retreat.
+                SprintFrom(bot, away);
                 return;
             }
 
@@ -3487,11 +3537,9 @@ namespace Server.CustomBots
                     ? Math.Min(StandoffMax - 1, StandoffMin + 2)
                     : StandoffMin;
 
-                // TOO CLOSE — kite away to reopen the gap. A same-speed
-                // kite can't open distance one-step-at-a-time, so when the
-                // foe is adjacent we DOUBLE-STEP: two retreat tiles this
-                // fire. That actually creates separation instead of just
-                // shuffling alongside the monster.
+                // TOO CLOSE — kite away to reopen the gap, one step a beat
+                // like any runner. That outpaces most monsters; a foe that
+                // keeps up is handled by the break-away's grace below.
                 if (rdist < standoffMin ||
                     (crowd && rnear.NearestDist < standoffMin))
                 {
@@ -3533,30 +3581,43 @@ namespace Server.CustomBots
                         // that beats a halberd swing, and only sometimes —
                         // a hally mage that backed off before every cast
                         // would never land a blow.
-                        if (castReady && bot.Mana >= TankMageRoomMana &&
-                            Utility.RandomDouble() < TankMageRoomChance)
+                        // Having chosen, it keeps going for a second: one
+                        // tile and a fresh coin toss gets it nowhere. Still
+                        // in reach after that, the foe is as fast as it is.
+                        // Say the words in its face, take the chance of
+                        // being interrupted, and go back to swinging.
+                        if (_roomUntil != DateTime.MinValue && Core.Now >= _roomUntil)
                         {
-                            StepAwayFrom(bot, kiteFrom);
+                            _roomUntil  = DateTime.MinValue;
+                            _nextRoomAt = Core.Now + TankMageSwingTime;
+                            if (castReady && haveLOS &&
+                                !(IsRedFoe(rf) && TryRedTactics(bot, rf, TankMageCastGap, haveLOS)))
+                            {
+                                _castReason = "arm's length";
+                                BeginCast(bot, rf, gap: TankMageCastGap);
+                            }
+                        }
+                        else if (Core.Now >= _nextRoomAt && castReady &&
+                            bot.Mana >= TankMageRoomMana)
+                        {
+                            bool go = Utility.RandomDouble() < TankMageRoomChance;
+                            _roomUntil  = go ? Core.Now + TankMageRoomTime : DateTime.MinValue;
+                            _nextRoomAt = Core.Now + TankMageRoomTime + TankMageRoomTime;
+                        }
+                        if (Core.Now < _roomUntil)
+                        {
                             StepAwayFrom(bot, kiteFrom);
                         }
                         return;
                     }
 
                     bool moved = StepAwayFrom(bot, kiteFrom);
-                    // Adjacent / nearly so → take a second retreat step to
-                    // genuinely outpace the monster.
-                    if (rdist <= 2 || (crowd && rnear.NearestDist <= 2))
-                    {
-                        moved |= StepAwayFrom(bot, crowd
-                            ? bot.GetDirectionTo(NearThreat(bot).Center)
-                            : bot.GetDirectionTo(rf));
-                    }
 
                     // THE BREAK-AWAY, and the reason this whole branch
                     // exists. Casting roots the caster. A bot that answers
                     // every adjacent monster with an instant point-blank
                     // spell therefore never leaves melee at all: it steps
-                    // twice, plants itself to chant, the monster walks back
+                    // once, plants itself to chant, the monster walks back
                     // in, and the entire fight is Magic Arrows at arm's
                     // length — which is exactly what it looked like.
                     //
@@ -3629,6 +3690,7 @@ namespace Server.CustomBots
                 // Standing here at all means the retreat worked, so the
                 // grace is re-armed for the next time something closes.
                 _kiteBreakSince = DateTime.MinValue;
+                _roomUntil      = DateTime.MinValue;
 
                 if (castReady)
                 {
@@ -3644,6 +3706,11 @@ namespace Server.CustomBots
             if (_follower == null)
             {
                 StopStepTimer();
+                return;
+            }
+
+            if (bot.CatchingBreath)
+            {
                 return;
             }
 
@@ -3684,6 +3751,12 @@ namespace Server.CustomBots
         // first, then step, and count it only if the tile changed.
         private static bool StepIn(PlayerBot bot, Direction d)
         {
+            // Winded and between two walking steps: on its way, not pinned.
+            if (bot.CatchingBreath)
+            {
+                return true;
+            }
+
             var from = bot.Location;
             if ((bot.Direction & Direction.Mask) != (d & Direction.Mask))
             {
@@ -3704,6 +3777,44 @@ namespace Server.CustomBots
             var l = (Direction)(((int)away + 7) & 0x7);
             var r = (Direction)(((int)away + 1) & 0x7);
             return StepIn(bot, l) || StepIn(bot, r);
+        }
+
+        // Which way a blind sprint is heading.
+        private Direction _fleeHeading;
+
+        // One tile of blind sprint: whichever way out opens the most room,
+        // keeping the current heading between equals. Trying only straight
+        // back and a point either side pinned a bot in open country on the
+        // first tree or pond behind it, with every other way out free.
+        private void SprintFrom(PlayerBot bot, Point3D away)
+        {
+            Span<int> scores = stackalloc int[8];
+            for (int i = 0; i < 8; i++)
+            {
+                int x = bot.X, y = bot.Y;
+                Server.Movement.Movement.Offset((Direction)i, ref x, ref y);
+                int dx = x - away.X, dy = y - away.Y;
+                int turn = Math.Abs(i - (int)_fleeHeading);
+                scores[i] = (dx * dx + dy * dy) * 32 - Math.Min(turn, 8 - turn);
+            }
+
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                int best = 0;
+                for (int i = 1; i < 8; i++)
+                {
+                    if (scores[i] > scores[best])
+                    {
+                        best = i;
+                    }
+                }
+                scores[best] = int.MinValue;
+                if (StepIn(bot, (Direction)best))
+                {
+                    _fleeHeading = (Direction)best;
+                    return;
+                }
+            }
         }
 
         // Step one tile directly away from the foe; flow around blockers.
@@ -3736,6 +3847,85 @@ namespace Server.CustomBots
             _castSelfTarget = false;
         }
 
+        // A spell that has finished its chant waits for a target. The ranged
+        // loop supplies one in a fight, but nothing did on the run, so a
+        // mage that healed itself while fleeing, or fled in mid-cast, stood
+        // rooted behind its own raised spell until the flee ran out.
+        private void FinishSpellOnTheRun(PlayerBot bot)
+        {
+            if (bot.Spell == null)
+            {
+                if (_castInProgress)
+                {
+                    ClearCast(); // disturbed
+                    _nextCastAllowed = Core.Now + TimeSpan.FromSeconds(1.5);
+                }
+                return;
+            }
+
+            var cursor = bot.Target;
+            if (bot.Spell.IsCasting || cursor == null)
+            {
+                return;
+            }
+
+            bool onSelf = cursor.Flags == Server.Targeting.TargetFlags.Beneficial;
+            var at = onSelf ? bot : _fleeFrom;
+            if (at != null && !at.Deleted && at.Alive && at.Map == bot.Map &&
+                (onSelf || HasLOS(bot, at)))
+            {
+                try { cursor.Invoke(bot, at); } catch { }
+            }
+            else
+            {
+                Server.Targeting.Target.Cancel(bot);
+            }
+            ClearCast();
+            _nextCastAllowed = Core.Now + TimeSpan.FromSeconds(Math.Max(1.0, _castCooldown));
+        }
+
+        // Turn on whatever has run the bot down. See LAST STAND above.
+        private bool TryLastStand(PlayerBot bot)
+        {
+            bool stuck = Core.Now - _lastFleeStep >= CorneredAfter;
+            if (!stuck && bot.HasWind)
+            {
+                return false;
+            }
+
+            int reach = stuck ? SightRange : CaughtRange;
+            Mobile foe = null;
+            if (_fleeFrom != null && !_fleeFrom.Deleted && _fleeFrom.Alive &&
+                _fleeFrom.Map == bot.Map && TileDist(bot, _fleeFrom.Location) <= reach)
+            {
+                foe = _fleeFrom;
+            }
+            foreach (var m in bot.Map.GetMobilesInRange(bot.Location, reach))
+            {
+                if (m.Combatant == bot && IsHostileMonster(m) && !bot.IsUnreachable(m) &&
+                    (foe == null || TileDist(bot, m.Location) < TileDist(bot, foe.Location)))
+                {
+                    foe = m;
+                }
+            }
+            if (foe == null)
+            {
+                return false;
+            }
+
+            Console.WriteLine(
+                $"[Bot {bot.Name}] cannot outrun '{foe.Name}' — turns to fight " +
+                $"(hp {bot.Hits}/{bot.HitsMax})");
+
+            _standUntil = Core.Now + StandTime;
+            _fleeing    = false;
+            _fleeFrom   = null;
+            ClearEscapeRoute();
+            bot.Combatant = foe;
+            ChaseFoe(bot, foe);
+            return true;
+        }
+
         // Begin fleeing from a threat. Drops the fight (combatant, foe
         // tracking, any cast) and hands the bot to the fast loop's flee
         // branch, which sprints it away. The flee lasts a bounded window.
@@ -3759,6 +3949,9 @@ namespace Server.CustomBots
             ClearCast();
             _fleeFrom  = threat;
             _fleeing   = true;
+            _lastFleeStep = Core.Now;
+            _lastFleeBeat = Core.Now;
+            _lastFleeSpot = bot.Location;
             _stalledEscapeGoals.Clear();
 
             // Run from the MASS of them, not from the one that happened to
@@ -3813,6 +4006,7 @@ namespace Server.CustomBots
                          : bot.Location;
 
             SetEscapeRoute(bot, away);
+            _fleeHeading = (Direction)(((int)bot.GetDirectionTo(away) + 4) & 0x7);
 
             if (CombatDebug)
             {
@@ -3841,6 +4035,9 @@ namespace Server.CustomBots
 
             var near = NearThreat(bot);
             _packAttackers = near.Attackers;
+
+            // Running has just failed. Give the stand its time.
+            if (Core.Now < _standUntil) return false;
 
             // HOPELESS — leave on the numbers, before the hit points.
             //

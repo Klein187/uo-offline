@@ -214,7 +214,74 @@ namespace Server.CustomBots
             return Supplied(bot, spell) && spell.Cast() ? spell : null;
         }
 
-        private static bool Supplied(PlayerBot bot, Spell spell)
+        // ---- Something to fight with -------------------------------------
+        // The engine only looks for reagents once a spell is finished, so a
+        // caster without any chants on and on and nothing ever lands.
+        private static readonly Dictionary<string, SpellInfo> _spells = new();
+
+        internal static bool Supplied(PlayerBot bot, string spellName)
+        {
+            if (!_spells.TryGetValue(spellName, out var info))
+            {
+                _spells[spellName] = info = AdventurerBehavior.CreateSpell(spellName, bot)?.Info;
+            }
+            return info != null && Supplied(bot, info);
+        }
+
+        internal static bool CanAttackWithMagic(PlayerBot bot)
+        {
+            double magery = bot.Skills[SkillName.Magery].Base;
+            return magery >= 50 && Supplied(bot, "Server.Spells.Third.FireballSpell") ||
+                magery >= 55 && Supplied(bot, "Server.Spells.Fourth.LightningSpell") ||
+                magery >= 80 && (Supplied(bot, "Server.Spells.Sixth.EnergyBoltSpell") ||
+                                 Supplied(bot, "Server.Spells.Sixth.ExplosionSpell"));
+        }
+
+        // The weapon in hand, or the one it would draw: casting pockets it.
+        internal static BaseWeapon Weapon(PlayerBot bot)
+        {
+            var held = bot.FindItemOnLayer(Layer.TwoHanded) as BaseWeapon ??
+                       bot.FindItemOnLayer(Layer.OneHanded) as BaseWeapon;
+            if (held != null || bot.Backpack == null)
+            {
+                return held;
+            }
+            foreach (var item in bot.Backpack.Items)
+            {
+                if (item is BaseWeapon w && w.Skill != SkillName.Wrestling &&
+                    bot.Skills[w.Skill].Base >= BotSkillTemplates.TankWeaponSkillMin)
+                {
+                    return w;
+                }
+            }
+            return null;
+        }
+
+        // Casting pockets the weapon but leaves the spellbook in hand. A
+        // two-handed weapon will not go on past the book, and even with both
+        // in hand the engine looks at the book first and swings bare fists.
+        internal static void Draw(PlayerBot bot, BaseWeapon weapon)
+        {
+            if (weapon.Layer == Layer.TwoHanded && bot.FindItemOnLayer(Layer.OneHanded) is Spellbook book)
+            {
+                bot.PlaceInBackpack(book);
+            }
+            if (weapon.Parent != bot)
+            {
+                bot.EquipItem(weapon);
+            }
+        }
+
+        // A bow is only a weapon with something to shoot.
+        internal static bool Usable(PlayerBot bot, BaseWeapon weapon) =>
+            weapon != null && (weapon is not BaseRanged bow || bot.Backpack?.GetAmount(bow.AmmoType) > 0);
+
+        internal static bool Armed(PlayerBot bot) =>
+            Usable(bot, Weapon(bot)) || CanAttackWithMagic(bot);
+
+        private static bool Supplied(PlayerBot bot, Spell spell) => Supplied(bot, spell.Info);
+
+        private static bool Supplied(PlayerBot bot, SpellInfo spell)
         {
             var pack = bot.Backpack;
             if (pack == null)
@@ -223,7 +290,7 @@ namespace Server.CustomBots
             }
             for (int i = 0; i < spell.Reagents.Length; i++)
             {
-                if (pack.GetAmount(spell.Reagents[i]) < spell.Info.Amounts[i])
+                if (pack.GetAmount(spell.Reagents[i]) < spell.Amounts[i])
                 {
                     return false;
                 }

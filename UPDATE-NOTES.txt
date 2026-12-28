@@ -5,13 +5,16 @@ Report bugs, suggest features, share your adventures and follow ongoing developm
 
 **What's New**
 
-The new bot navigation system is here! Bots can now travel across open terrain, through forests and between towns without being restricted to predefined roads.
+This update is all about the bug reports you sent in. I want to give a special thanks to the guys in the discord for their reports and suggestions. Join the discord to contribute!
 
-- Improved dungeon navigation and exploration.
-- Expanded travel routes across the mainland and islands.
-- Blue bots can now come to your rescue when attacked by PKs.
-- Improved combat, healing, bandaging and pursuit behavior.
-- Bots now manage their equipment, bank supplies and restock more intelligently.
-- Improved red PK behavior and looting.
-- Fixed several issues that caused bots to get stuck.
-- Various bug fixes and stability improvements.
+- Reds no longer attack or taunt you through the walls of a house.
+- Reds and blues no longer freeze in the middle of a chase. They keep running, and may turn and fight if you catch them.
+- Bots no longer move faster than you can. They run at normal player speed when fleeing and fighting.
+- Reds no longer stand there fake casting with no gear or reagents.
+- Reds no longer get free gear after being looted. They go to Buccaneer's Den and re-gear from their bank or buy from the shops.
+- Every red now has a bank stash, and it grows as they bank loot from their kills.
+- Reds now really use the bank instead of recalling in and right back out.
+- Reds keep their gear and gold through server restarts.
+- Mages with halberds, war hammers and spears now hit with them instead of their fists.
+- Bots are better at getting back to their bodies after they die.
+- All Buccaneer's Den vendors are now red and sell to reds. Guards no longer kill reds in its inn and tavern.

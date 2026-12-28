@@ -37,6 +37,12 @@ namespace Server.CustomBots
             Dispellable = true;
         }
 
+        // Players may step in. A bot never does it by walking: the trip it
+        // was opened for moves its riders itself (MagicTravel). One opened
+        // on the floor of the pirates' bank carried whoever crossed that
+        // tile back to where the last customer had come from.
+        public override bool OnMoveOver(Mobile m) => m is PlayerBot || base.OnMoveOver(m);
+
         // World load: any surviving bot gate is an orphan from a restart
         // that interrupted its linger window — remove it. Also sweep the
         // legacy plain-Moongate orphans (exact type only; subclasses and

@@ -32,6 +32,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Server.Commands;
+using Server.Items;
 using Server.Mobiles;
 
 namespace Server.CustomBots
@@ -175,6 +176,63 @@ namespace Server.CustomBots
         }
 
         // -------------------------------------------------------------------
+        // Reds. A red belongs to its crew, so it never leaves the spawner's
+        // books the way a regular does: it logs out, its place stays taken,
+        // and it comes back to it with the same name, gear and bank box.
+        // Deleting it at every logout and restart also threw away whatever
+        // it had put by.
+        // -------------------------------------------------------------------
+        public static bool InCrew(PlayerBot bot) =>
+            bot.Spawner is PlayerBotSpawner { Deleted: false, BehaviorName: "PK" };
+
+        public static void LogOutRed(PlayerBot bot)
+        {
+            GoOffline(bot);
+            Timer.DelayCall(TimeSpan.FromMinutes(Utility.RandomMinMax(20, 60)), () => ReturnToCrew(bot));
+        }
+
+        // Back among its own, on their ground. Wherever it logged out, a new
+        // brain would take that spot for its camp.
+        public static void ReturnToCrew(PlayerBot bot)
+        {
+            if (bot.Deleted || !InCrew(bot))
+            {
+                return;
+            }
+            var spawner = (PlayerBotSpawner)bot.Spawner;
+            if (!bot.Alive)
+            {
+                bot.Resurrect();
+            }
+            bot.NeedsKit |= bot.FindItemOnLayer(Layer.OuterTorso) is DeathRobe;
+            WakeUp(bot);
+            bot.MoveToWorld(spawner.GetSpawnPosition(bot, spawner.Map), spawner.Map);
+            if (spawner is FixedRoleBotSpawner && !bot.LifecycleExempt)
+            {
+                bot.LifecycleExempt = true;
+                BotSessionManager.FixedRoleCount++;
+            }
+            bot.Behavior = new PKBehavior { GangId = (int)spawner.Serial.Value };
+            Console.WriteLine($"[pk] {bot.Name} logged back in with its crew at {bot.Location}, bank {Banker.GetBalance(bot)}");
+        }
+
+        private static void WakeUp(PlayerBot bot)
+        {
+            _offline.Remove(bot);
+            bot.Hits = bot.HitsMax;
+            bot.Stam = bot.StamMax;
+            bot.Mana = bot.ManaMax;
+
+            bot.LoggingOut = false;
+            bot.CorpseRunPending = false;
+            bot.OfflineSince = DateTime.MinValue;
+
+            // The session manager stamps a fresh session on its next tick
+            // and journals it as a login, like any other arrival.
+            bot.SessionEndsAt = DateTime.MinValue;
+        }
+
+        // -------------------------------------------------------------------
         // Login. The session manager calls this each tick with how many
         // more bots the curve wants online; regulars get first claim on
         // those places. Returns how many came back.
@@ -194,7 +252,7 @@ namespace Server.CustomBots
             var ready = new List<PlayerBot>();
             foreach (var bot in _offline)
             {
-                if (bot.Deleted)
+                if (bot.Deleted || InCrew(bot))
                 {
                     continue;
                 }
@@ -223,8 +281,6 @@ namespace Server.CustomBots
 
         private static bool LogIn(PlayerBot bot)
         {
-            _offline.Remove(bot);
-
             var map = bot.LogoutMap;
             var loc = bot.LogoutLocation;
             if (map == null || map == Map.Internal || loc == Point3D.Zero)
@@ -237,17 +293,7 @@ namespace Server.CustomBots
             {
                 bot.Resurrect();
             }
-            bot.Hits = bot.HitsMax;
-            bot.Stam = bot.StamMax;
-            bot.Mana = bot.ManaMax;
-
-            bot.LoggingOut = false;
-            bot.OfflineSince = DateTime.MinValue;
-
-            // The session manager stamps a fresh session on its next tick
-            // and journals it as a login, like any other arrival.
-            bot.SessionEndsAt = DateTime.MinValue;
-
+            WakeUp(bot);
             bot.MoveToWorld(loc, map);
 
             // Saved before home towns were saved: the town it logs in near.
@@ -281,7 +327,7 @@ namespace Server.CustomBots
             int n = 0;
             foreach (var bot in _offline)
             {
-                if (!bot.Deleted && Core.Now - bot.OfflineSince >= MinOffline && ++n >= MaxLoginsPerTick)
+                if (!bot.Deleted && !InCrew(bot) && Core.Now - bot.OfflineSince >= MinOffline && ++n >= MaxLoginsPerTick)
                 {
                     break;
                 }

@@ -426,6 +426,10 @@ namespace Server.CustomBots
             for (int i = items.Count - 1; i >= 0; i--)
             {
                 var item = items[i];
+                if (!bot.CanCarry(item))
+                {
+                    continue; // full up; the bank run empties the pack
+                }
                 switch (item)
                 {
                     case Gold g:

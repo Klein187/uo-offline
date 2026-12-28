@@ -11,6 +11,7 @@
 // =========================================================================
 
 using System;
+using System.Collections.Generic;
 using ModernUO.Serialization;
 using Server;
 using Server.Engines.Spawners;
@@ -79,6 +80,30 @@ namespace Server.CustomBots
                 return;
             }
             base.Spawn();
+        }
+
+        // Boot. A town crowd is replaced by a new one. A red crew is the
+        // same crew as before, topped up where somebody is missing.
+        public void Refresh()
+        {
+            if (_behaviorName != "PK")
+            {
+                Respawn();
+                return;
+            }
+            Defrag();
+            foreach (var member in new List<ISpawnable>(Spawned.Keys))
+            {
+                if (member is PlayerBot bot)
+                {
+                    BotRegulars.ReturnToCrew(bot);
+                }
+            }
+            for (int i = Spawned.Count; i < Count; i++)
+            {
+                Spawn();
+            }
+            DoTimer();
         }
     }
 }

@@ -649,7 +649,7 @@ namespace Server.CustomBots
                 AddToPack(bot, itemType, amount);
         }
 
-        private static void AddCombatSupplies(PlayerBot bot, BotClass cls, BotSkillTier tier)
+        internal static void AddCombatSupplies(PlayerBot bot, BotClass cls, BotSkillTier tier)
         {
             foreach (var supply in BotSupplies.Kit(bot, cls, tier))
             {

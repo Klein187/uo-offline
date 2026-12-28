@@ -266,8 +266,13 @@ namespace Server.CustomBots
             Timer.DelayCall(TimeSpan.FromSeconds(Utility.RandomMinMax(3, 6)), () =>
             {
                 // A regular (or a bot that becomes one now) logs out and
-                // will be back. Everyone else is gone for good.
-                if (!bot.Deleted && !BotRegulars.TryKeep(bot))
+                // will be back, and so will a red, to its own crew.
+                // Everyone else is gone for good.
+                if (!bot.Deleted && BotRegulars.InCrew(bot))
+                {
+                    BotRegulars.LogOutRed(bot);
+                }
+                else if (!bot.Deleted && !BotRegulars.TryKeep(bot))
                 {
                     bot.Delete();
                 }

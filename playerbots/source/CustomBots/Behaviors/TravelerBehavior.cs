@@ -1119,6 +1119,13 @@ namespace Server.CustomBots
                     // pause rolls and walk pace below are overridden while
                     // _forceRunUntil is live) instead of standing still.
                 }
+                else if (bot.CorpseRunPending && !CombatAid.Armed(bot))
+                {
+                    // Raised with nothing, and everything it owns is on the
+                    // body it is running to. There is no fight to stop for.
+                    bot.Combatant = null;
+                    _forceRunUntil = Core.Now + TimeSpan.FromSeconds(20);
+                }
                 else
                 {
                     Log(bot, $"Attacked while traveling — switching to defender");
@@ -2546,6 +2553,16 @@ namespace Server.CustomBots
                     return;   // drift timer is walking us in; roll when done
                 }
                 _handoffRolled = true;
+
+                // End of the road on a corpse run, and the body is still out
+                // of sight of it. Walk straight there. It used to travel on
+                // to somewhere else, unarmed, until the body rotted.
+                if (bot.CorpseRunPending && bot.Behavior == this)
+                {
+                    StopStepTimer();
+                    bot.Behavior = new CorpseReclaimBehavior();
+                    return;
+                }
                 // Handoffs only when this Traveler IS the bot's active
                 // behavior. An INTERNAL traveler (PKBehavior's patrol
                 // drives one) must never swap the bot's brain — a red

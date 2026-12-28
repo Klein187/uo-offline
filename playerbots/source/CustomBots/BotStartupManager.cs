@@ -69,6 +69,8 @@ namespace Server.CustomBots
 
             // Force every spawner to fill its bot population now, rather
             // than waiting up to 15 minutes for its natural timer tick.
+            // Reds look up their hunting ground the moment they appear.
+            PKSpawnData.Load();
             int spawners = RespawnAllSpawners();
 
             // Build local approach fields for every destination, so the
@@ -117,6 +119,13 @@ namespace Server.CustomBots
                     kept++;
                     continue;
                 }
+                // Reds keep their place in their crew. RespawnAllSpawners
+                // puts them back in the world.
+                if (BotRegulars.InCrew(bot))
+                {
+                    kept++;
+                    continue;
+                }
                 stale.Add(bot);
             }
             foreach (var bot in stale)
@@ -125,7 +134,7 @@ namespace Server.CustomBots
             }
             if (kept > 0)
             {
-                Console.WriteLine($"[Startup] kept {kept} guild-bound bot(s) and regular(s) through the purge");
+                Console.WriteLine($"[Startup] kept {kept} guild-bound bot(s), regular(s) and red(s) through the purge");
             }
             return stale.Count;
         }
@@ -191,7 +200,7 @@ namespace Server.CustomBots
                 }
                 try
                 {
-                    sp.Respawn();
+                    sp.Refresh();
                     respawned++;
                 }
                 catch (Exception ex)

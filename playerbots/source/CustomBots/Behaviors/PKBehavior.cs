@@ -31,12 +31,13 @@ using System.Collections.Generic;
 using Server;
 using Server.Items;
 using Server.Mobiles;
+using Server.Multis;
 using Server.Spells;
 using Server.Spells.Second;
 
 namespace Server.CustomBots
 {
-    public class PKBehavior : PlayerBotBehavior
+    public partial class PKBehavior : PlayerBotBehavior
     {
         public override string SerializableName => "PK";
 
@@ -107,6 +108,8 @@ namespace Server.CustomBots
         private const string Bolt = "Server.Spells.Sixth.EnergyBoltSpell";
         private const string Poison = "Server.Spells.Third.PoisonSpell";
         private const string Hold = "Server.Spells.Fifth.ParalyzeSpell";
+        private const string Lightning = "Server.Spells.Fourth.LightningSpell";
+        private const string Fireball = "Server.Spells.Third.FireballSpell";
         private DateTime _nextCareAt = DateTime.MinValue;
 
         // ---- Dungeon-mouth ambush ----
@@ -137,6 +140,7 @@ namespace Server.CustomBots
                 Phase.Hunt => $"PK — hunting{gang}",
                 Phase.Flee => $"PK — fleeing{gang}",
                 Phase.Loot => $"PK — looting a kill{gang}",
+                _ when _errand != Errand.None => $"PK — {ErrandStatus}{gang}",
                 _ when _atAmbush => $"PK — ambushing {_ambushName}{gang}",
                 _          => $"PK — prowling for prey{gang}",
             };
@@ -164,7 +168,7 @@ namespace Server.CustomBots
                 bot.Kills = Utility.RandomMinMax(5, 20);
             }
             // The camp anchor: dungeon-spawned reds hold their hall.
-            _camp = bot.Location;
+            _camp = HoldsBank(bot) ? ((PlayerBotSpawner)bot.Spawner).Location : bot.Location;
 
             // Pick up the editor-drawn hunt leash for this spawn point, if
             // any — a leashed PK never uses the road patrol at all.
@@ -183,17 +187,31 @@ namespace Server.CustomBots
             // Detach first: OnAttached runs again when the backstop in
             // TickPatrol restores this brain, and a stale patrol still holds
             // a step timer that would go on driving the feet unseen.
-            _patrol?.OnDetached(bot);
-            _patrol = new TravelerBehavior { AvoidTowns = true, Subordinate = true };
-            _patrol.OnAttached(bot);
+            NewPatrol(bot);
             _phase = Phase.Patrol;
             _pendingSpell = null;
+            TakeStock(bot);
+        }
+
+        // ---- Something to fight with -------------------------------------
+        // Looked up once a decision. A red with no reagents fights with its
+        // weapon, and one with no weapon either does not fight at all.
+        private bool _armed, _casts, _shoots;
+
+        private void TakeStock(PlayerBot bot)
+        {
+            var weapon = CombatAid.Weapon(bot);
+            bool usable = CombatAid.Usable(bot, weapon);
+            _casts = CombatAid.CanAttackWithMagic(bot);
+            _shoots = usable && weapon is BaseRanged && bot.Skills[SkillName.Archery].Base >= 50.0;
+            _armed = usable || _casts;
         }
 
         public override void OnDetached(PlayerBot bot)
         {
             StopChase();
             StopEscape();
+            StopErrandWalk();
             _patrol?.OnDetached(bot);
             _pendingSpell = null;
             base.OnDetached(bot);
@@ -207,8 +225,9 @@ namespace Server.CustomBots
             // Check before patrol retaliation, loot or helping a packmate.
             // Four blues focusing one red are dangerous even at full HP.
             RefreshPursuers(bot);
-            if (_phase != Phase.Flee && _pursuers.Count > 0 &&
-                (_pursuers.Count >= 4 ||
+            TakeStock(bot);
+            if (_phase != Phase.Flee && !MakingStand && _pursuers.Count > 0 &&
+                (!_armed || _pursuers.Count >= 4 ||
                  (_pursuers.Count >= CrowdRetreatCount && _pursuers.Count > PackSize(bot)) ||
                  (bot.HitsMax > 0 && bot.Hits < bot.HitsMax * FleeHealthPct)))
             {
@@ -241,112 +260,6 @@ namespace Server.CustomBots
         private DateTime _nextPackMove;
         private DateTime _nextCampShuffle;
 
-        // A supply trip belongs to this PK, so Recall cannot replace its
-        // gang, hunt area or combat behavior with a fresh travel brain.
-        private BotDestination _supplyStop;
-        private Point3D _supplyOrigin;
-        private Map _supplyMap;
-        private PathFollower _supplyWalk;
-        private bool _returning;
-        private DateTime _supplyDeadline, _nextSupplyCast;
-
-        internal bool CanFinishSupplyCast(PlayerBot bot) =>
-            _supplyStop != null && bot.Behavior == this && bot.Map == _supplyMap &&
-            _phase == Phase.Patrol && bot.Combatant == null && _pursuers.Count == 0;
-
-        private void EndSupplyTrip(PlayerBot bot)
-        {
-            _supplyStop = null;
-            _supplyMap = null;
-            _supplyWalk = null;
-            _returning = false;
-            bot.NextSupplyErrandAt = Core.Now + TimeSpan.FromMinutes(10);
-            if (_hunt == null && !DungeonRegistry.IsInDungeon(bot))
-            {
-                ClearAmbush(bot);
-            }
-        }
-
-        private bool TickSupplies(PlayerBot bot)
-        {
-            if (_pursuers.Count > 0 || bot.Spell != null || bot.Target != null || bot.Combatant != null)
-            {
-                return _supplyStop != null;
-            }
-
-            if (_supplyStop == null)
-            {
-                if (Core.Now < bot.NextSupplyErrandAt || _patrol?.MagicTravelPending == true)
-                {
-                    return false;
-                }
-                bot.NextSupplyErrandAt = Core.Now + TimeSpan.FromSeconds(30);
-                if (IsGuarded(bot) || (!RedTerritory.Contains(bot.Location) && (bot.Criminal || !MagicTravel.CanTravel(bot))))
-                {
-                    return false;
-                }
-                _supplyStop = BotSupplies.PickStop(bot);
-                if (_supplyStop == null)
-                {
-                    return false;
-                }
-                _supplyOrigin = bot.Location;
-                _supplyMap = bot.Map;
-                _supplyDeadline = Core.Now + TimeSpan.FromSeconds(RedTerritory.Contains(bot.Location) ? 240 : 45);
-                _nextSupplyCast = Core.Now;
-                _patrol?.OnDetached(bot);
-                Console.WriteLine($"[supplies] {bot.Name} heading to {_supplyStop.Name}");
-            }
-
-            if (bot.Map != _supplyMap || IsGuarded(bot) || !BotSupplies.Allowed(bot, _supplyStop) ||
-                Core.Now >= _supplyDeadline || (_returning && bot.InRange(_supplyOrigin, 8)))
-            {
-                EndSupplyTrip(bot);
-                return true;
-            }
-
-            if (!_returning && BotSupplies.AtStop(bot, _supplyStop))
-            {
-                BotSupplies.TryRestockAtArrival(bot, _supplyStop);
-                if (_supplyStop.Type == DestinationType.Bank &&
-                    BotSupplies.FirstNeed(bot) != SupplyNeed.None &&
-                    BotSupplies.PickStop(bot, vendorsOnly: true) is BotDestination shop)
-                {
-                    _supplyStop = shop;
-                    _supplyDeadline = Core.Now + TimeSpan.FromMinutes(4);
-                    _supplyWalk = null;
-                    return true;
-                }
-                if (RedTerritory.Contains(_supplyOrigin))
-                {
-                    EndSupplyTrip(bot);
-                    return true;
-                }
-                _returning = true;
-                _supplyDeadline = Core.Now + TimeSpan.FromMinutes(1);
-                return true;
-            }
-
-            var goal = _returning ? _supplyOrigin : _supplyStop.ArrivalPoint ?? _supplyStop.Location;
-            if (!_returning && RedTerritory.Contains(bot.Location))
-            {
-                _supplyWalk ??= new PathFollower(bot, goal);
-                _supplyWalk.Follow(run: true, range: 4);
-                return true;
-            }
-            if (Core.Now >= _nextSupplyCast)
-            {
-                _nextSupplyCast = Core.Now + TimeSpan.FromSeconds(6);
-                if (!MagicTravel.CanScrollRecall(bot) && !MagicTravel.HasReagents(bot, MagicTravel.RecallReagents))
-                {
-                    EndSupplyTrip(bot);
-                    return true;
-                }
-                MagicTravel.TrySupplyRecall(bot, this, _returning ? null : _supplyStop, goal);
-            }
-            return true;
-        }
-
         // ---- PATROL ------------------------------------------------------
         private void TickPatrol(PlayerBot bot)
         {
@@ -357,6 +270,16 @@ namespace Server.CustomBots
                 _nextScan = Core.Now + ScanInterval;
                 TryBeginPackHunt(bot);
                 if (_phase == Phase.Hunt) return;
+            }
+
+            // Someone who hit us and then shut the door is out of the fight.
+            // So is anyone a recall left far behind, and any player while
+            // there is nothing to fight them with.
+            if (bot.Combatant is Mobile other &&
+                (Sheltered(bot, other) || !bot.InRange(other.Location, SightRange + 6) ||
+                 !_armed && other is PlayerMobile))
+            {
+                bot.Combatant = null;
             }
 
             if (bot.Combatant is Mobile threat && threat.Alive &&
@@ -390,7 +313,9 @@ namespace Server.CustomBots
             // maroon-rescue would teleport the red OUT of the dungeon.
             // Camping the spawn room and jumping whoever walks in is
             // exactly what dungeon PKs did anyway.
-            if (DungeonRegistry.IsInDungeon(bot))
+            // So does the crowd at the pirates' bank. On patrol it Recalled
+            // away the moment it spawned and left the place empty.
+            if (DungeonRegistry.IsInDungeon(bot) || HoldsBank(bot) && RedTerritory.Contains(bot.Location))
             {
                 TickDungeonCamp(bot);
                 return;
@@ -646,8 +571,8 @@ namespace Server.CustomBots
             {
                 if (m is PlayerBot mate && mate != bot &&
                     mate.Behavior is PKBehavior pk &&
-                    pk.GangId == GangId && pk._phase == Phase.Patrol && pk._supplyStop == null &&
-                    pk._ambushSpot == Point3D.Zero && pk._hunt == null &&
+                    pk.GangId == GangId && pk._phase == Phase.Patrol && pk._errand == Errand.None &&
+                    pk._ambushSpot == Point3D.Zero && pk._hunt == null && !HoldsBank(mate) &&
                     !DungeonRegistry.IsInDungeon(mate))
                 {
                     pk.BeginAmbushAt(mate, pick);
@@ -682,10 +607,18 @@ namespace Server.CustomBots
             _ambushSpot = Point3D.Zero;
             _ambushName = null;
             _atAmbush = false;
+            NewPatrol(bot);
+        }
 
+        private void NewPatrol(PlayerBot bot)
+        {
             _patrol?.OnDetached(bot);
-            _patrol = new TravelerBehavior { AvoidTowns = true, Subordinate = true };
-            _patrol.OnAttached(bot);
+            _patrol = null;
+            if (!HoldsBank(bot)) // that crowd stays put
+            {
+                _patrol = new TravelerBehavior { AvoidTowns = true, Subordinate = true };
+                _patrol.OnAttached(bot);
+            }
         }
 
         private static bool Outnumbered(PlayerBot bot)
@@ -850,6 +783,9 @@ namespace Server.CustomBots
             _victim = victim;
             _tracked = victim;
             _lastPosition = victim.Location;
+            _shelteredSince = DateTime.MinValue;
+            _stallAnchor = bot.Location;
+            _stallSince = Core.Now;
             _phase  = Phase.Hunt;
             bot.Combatant = victim;
             Taunt(bot);
@@ -914,11 +850,11 @@ namespace Server.CustomBots
             if (_pursuit.Follow(true, 1)) _pursuit = null;
         }
 
-        private static (int min, int max) FightingRange(PlayerBot bot)
+        private (int min, int max) FightingRange(PlayerBot bot)
         {
-            if (bot.Skills[SkillName.Archery].Base >= 50.0) return (3, 7);
-            if (bot.Class == BotClass.Mage ||
-                (bot.Skills[SkillName.Magery].Base >= 65.0 && bot.Mana >= 9))
+            if (_shoots) return (3, 7);
+            if (_casts && (bot.Class == BotClass.Mage ||
+                (bot.Skills[SkillName.Magery].Base >= 65.0 && bot.Mana >= 9)))
                 return (4, 8);
             return (0, 1);
         }
@@ -940,7 +876,7 @@ namespace Server.CustomBots
             // the live checks for safety, visibility or spell legality.
             var aim = _trail.Observe(bot.Location, victim, Core.Now);
             if (bot.Paralyzed || bot.Frozen || bot.Spell != null || _pendingSpell != null ||
-                Core.Now < _boltDue) return;
+                Core.Now < _boltDue || bot.CatchingBreath) return;
 
             var (min, max) = FightingRange(bot);
             if (min == 0 && (bot.InRange(victim.Location, 1) || bot.InRange(aim, 1)))
@@ -1004,6 +940,11 @@ namespace Server.CustomBots
                 EndHunt(bot);
                 return;
             }
+            if (CannotReach(bot, victim))
+            {
+                EndHunt(bot);
+                return;
+            }
 
             // Recheck even when our current opponent is attacking a red.
             // Finish a cast and its queued follow-up before changing targets.
@@ -1021,7 +962,7 @@ namespace Server.CustomBots
                 }
             }
 
-            if (ShouldFlee(bot, victim))
+            if (!MakingStand && (!_armed || ShouldFlee(bot, victim)))
             {
                 BeginFlee(bot, victim);
                 return;
@@ -1031,7 +972,10 @@ namespace Server.CustomBots
             // Combatant on its own; the upgrades below add the rest of a
             // real killer's game.
             bot.Combatant = victim;
-            Taunt(bot);
+            if (_shelteredSince == DateTime.MinValue)
+            {
+                Taunt(bot);
+            }
 
             // Check self-care before committing to another offensive spell.
             TryCombatCare(bot);
@@ -1043,6 +987,66 @@ namespace Server.CustomBots
             if (FightingRange(bot).min > 0 || bot.InRange(victim.Location, 1))
                 TryCombatMagic(bot, victim);
             if (bot.Spell == null) RearmWeapon(bot);
+        }
+
+        // ---- Out of reach ------------------------------------------------
+        // CanSee only asks whether someone is hidden, so walls meant nothing
+        // to a red. It picked players out of their own houses, ran up to the
+        // wall and shouted threats at it until another blue came along,
+        // because nothing else ends a hunt whose victim is alive, near and
+        // standing still.
+
+        // How long a red keeps after someone who ducked indoors mid-chase.
+        private static readonly TimeSpan ShelterGrace = TimeSpan.FromSeconds(6);
+
+        // Pinned this long without a fight means there is no way through.
+        private static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(8);
+        private static readonly TimeSpan StallIgnore = TimeSpan.FromSeconds(30);
+        private const int StallMoveTiles = 2;
+
+        private DateTime _shelteredSince;
+        private Point3D _stallAnchor;
+        private DateTime _stallSince;
+
+        // Inside a house with something solid in the way. An open door or an
+        // open porch still leaves a line of sight, and is still fair game.
+        private static bool Sheltered(PlayerBot bot, Mobile m) =>
+            BaseHouse.FindHouseAt(m) != null && !bot.InLOS(m);
+
+        private bool CannotReach(PlayerBot bot, Mobile victim)
+        {
+            if (!Sheltered(bot, victim))
+            {
+                _shelteredSince = DateTime.MinValue;
+            }
+            else if (_shelteredSince == DateTime.MinValue)
+            {
+                _shelteredSince = Core.Now;
+            }
+            else if (Core.Now - _shelteredSince >= ShelterGrace)
+            {
+                Console.WriteLine($"[pk] {bot.Name} breaks off — {victim.Name} is safe indoors");
+                return true;
+            }
+
+            // Any other wall, fence or water. Ask whether the feet moved,
+            // not whether the gap closed: a long chase is not a stall.
+            int reach = FightingRange(bot).min > 0 ? SpellRange : 1;
+            if (bot.Paralyzed || bot.Frozen || !bot.InRange(_stallAnchor, StallMoveTiles) ||
+                (bot.InRange(victim.Location, reach) && bot.InLOS(victim)))
+            {
+                _stallAnchor = bot.Location;
+                _stallSince = Core.Now;
+                return false;
+            }
+            if (Core.Now - _stallSince < StallLimit)
+            {
+                return false;
+            }
+
+            Console.WriteLine($"[pk] {bot.Name} breaks off — no way to reach {victim.Name}");
+            bot.MarkUnreachable(victim, StallIgnore);
+            return true;
         }
 
         private bool UnderPressure(PlayerBot bot, int range)
@@ -1157,7 +1161,7 @@ namespace Server.CustomBots
 
             bool held = victim.Paralyzed || victim.Frozen;
             if (running && !held && !victim.Poisoned && magery >= 65 && bot.Mana >= 14 &&
-                Core.Now >= _nextHold)
+                Core.Now >= _nextHold && CombatAid.Supplied(bot, Hold))
             {
                 StartSpell(bot, victim, Hold);
                 return;
@@ -1167,16 +1171,17 @@ namespace Server.CustomBots
             // the outcome instead of silencing the mage indefinitely.
             if (!held && bot.InRange(victim.Location, 2) && magery < 65) return;
 
-            if (magery >= 80 && bot.Mana >= 40 && Core.Now >= _nextCombo)
+            if (magery >= 80 && bot.Mana >= 40 && Core.Now >= _nextCombo && CombatAid.Supplied(bot, Explosion))
                 StartSpell(bot, victim, Explosion);
-            else if (!held && !victim.Poisoned && bot.Mana >= 9 && Core.Now >= _nextPoison)
+            else if (!held && !victim.Poisoned && bot.Mana >= 9 && Core.Now >= _nextPoison &&
+                     CombatAid.Supplied(bot, Poison))
                 StartSpell(bot, victim, Poison);
-            else if (magery >= 80 && bot.Mana >= 20)
+            else if (magery >= 80 && bot.Mana >= 20 && CombatAid.Supplied(bot, Bolt))
                 StartSpell(bot, victim, Bolt);
-            else if (magery >= 55 && bot.Mana >= 11)
-                StartSpell(bot, victim, "Server.Spells.Fourth.LightningSpell");
-            else if (bot.Mana >= 9)
-                StartSpell(bot, victim, "Server.Spells.Third.FireballSpell");
+            else if (magery >= 55 && bot.Mana >= 11 && CombatAid.Supplied(bot, Lightning))
+                StartSpell(bot, victim, Lightning);
+            else if (bot.Mana >= 9 && CombatAid.Supplied(bot, Fireball))
+                StartSpell(bot, victim, Fireball);
         }
 
         private bool StillFighting(PlayerBot bot, Mobile victim) =>
@@ -1233,7 +1238,8 @@ namespace Server.CustomBots
                 Timer.DelayCall(TimeSpan.FromMilliseconds(wait), () =>
                 {
                     if (StillFighting(bot, victim) && bot.Spell == null && bot.Target == null &&
-                        bot.Mana >= 20 && !ShouldFlee(bot, victim))
+                        bot.Mana >= 20 && CombatAid.Supplied(bot, Bolt) &&
+                        (MakingStand || !ShouldFlee(bot, victim)))
                         StartSpell(bot, victim, Bolt);
                 });
             });
@@ -1243,28 +1249,9 @@ namespace Server.CustomBots
         // in hand once the hands are free.
         private static void RearmWeapon(PlayerBot bot)
         {
-            if (bot.Spell != null)
+            if (bot.Spell == null && CombatAid.Weapon(bot) is { } w)
             {
-                return;
-            }
-            if (bot.FindItemOnLayer(Layer.TwoHanded) is BaseWeapon ||
-                bot.FindItemOnLayer(Layer.OneHanded) is BaseWeapon)
-            {
-                return;
-            }
-            var pack = bot.Backpack;
-            if (pack == null)
-            {
-                return;
-            }
-            foreach (var item in pack.Items)
-            {
-                if (item is BaseWeapon w && w.Skill != SkillName.Wrestling &&
-                    bot.Skills[w.Skill].Base >= 45.0)
-                {
-                    bot.EquipItem(w);
-                    return;
-                }
+                CombatAid.Draw(bot, w);
             }
         }
 
@@ -1315,6 +1302,7 @@ namespace Server.CustomBots
             _victim = threat;
             bot.Combatant = null;
             _escapeHeading = Opposite(bot.GetDirectionTo(threat));
+            _lastEscapeStep = Core.Now;
             _runUntil = Core.Now + ClearTime;
             if (AdventurerBehavior.CombatDebug)
                 Console.WriteLine($"[pk] {bot.Name} sprints from {_pursuers.Count} attackers at {bot.Hits}/{bot.HitsMax} HP");
@@ -1334,14 +1322,54 @@ namespace Server.CustomBots
             _pursuers.Clear();
         }
 
+        // ---- Last stand --------------------------------------------------
+        // Fleeing drops the weapon hand and most healing, on the promise
+        // that the feet will do the work. When they cannot, because the red
+        // is winded, boxed in or its horse is spent, that promise left it
+        // standing there to be killed. Turn on the nearest attacker with
+        // everything it has, then try running again.
+        private static readonly TimeSpan StandTime = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan CorneredAfter = TimeSpan.FromSeconds(2);
+        private const int CaughtRange = 3;
+
+        private DateTime _standUntil;
+        private DateTime _lastEscapeStep;
+
+        private bool MakingStand => _phase == Phase.Hunt && Core.Now < _standUntil;
+
+        private bool Cornered(PlayerBot bot, Mobile nearest) =>
+            Core.Now - _lastEscapeStep >= CorneredAfter ||
+            (!bot.HasWind && bot.InRange(nearest.Location, CaughtRange));
+
+        private Mobile NearestPursuer(PlayerBot bot)
+        {
+            var best = _pursuers[0];
+            for (int i = 1; i < _pursuers.Count; i++)
+            {
+                if (bot.GetDistanceToSqrt(_pursuers[i]) < bot.GetDistanceToSqrt(best))
+                {
+                    best = _pursuers[i];
+                }
+            }
+            return best;
+        }
+
         private void TickFlee(PlayerBot bot)
         {
             bot.Combatant = null;
             TryCombatCare(bot);
             if (_pursuers.Count > 0)
             {
-                _victim = _pursuers[0];
+                var foe = NearestPursuer(bot);
+                _victim = foe;
                 _runUntil = Core.Now + ClearTime;
+                if (Cornered(bot, foe))
+                {
+                    Console.WriteLine($"[pk] {bot.Name} cannot outrun {foe.Name} — turns to fight");
+                    StopEscape();
+                    _standUntil = Core.Now + StandTime;
+                    BeginHunt(bot, foe);
+                }
             }
             else if (Core.Now >= _runUntil)
             {
@@ -1361,7 +1389,17 @@ namespace Server.CustomBots
                 StopEscape();
                 return;
             }
-            if (bot.Paralyzed || bot.Frozen || bot.Spell != null) return;
+            if (bot.Paralyzed || bot.Frozen || bot.Spell != null)
+            {
+                // Held or chanting is not cornered. A finished spell still
+                // waiting for its target is, so that one keeps the clock.
+                if (bot.Spell is not { IsCasting: false })
+                {
+                    _lastEscapeStep = Core.Now;
+                }
+                return;
+            }
+            if (bot.CatchingBreath) return;
             bot.Combatant = null;
 
             // Prefer the exit that opens the most space from the nearest
@@ -1403,6 +1441,7 @@ namespace Server.CustomBots
                 if (bot.Move(dir | Direction.Running))
                 {
                     _escapeHeading = dir;
+                    _lastEscapeStep = Core.Now;
                     return;
                 }
             }
@@ -1557,7 +1596,7 @@ namespace Server.CustomBots
 
         private Mobile FindVictim(PlayerBot bot, Mobile current = null)
         {
-            if (IsGuarded(bot)) return null;
+            if (IsGuarded(bot) || !_armed) return null;
 
             Mobile best = null;
             int bestRank = int.MinValue;
@@ -1644,7 +1683,9 @@ namespace Server.CustomBots
                 return false;
             }
 
-            return true;
+            // Nor one it cannot get at: behind the walls of a house, or
+            // already given up on.
+            return !bot.IsUnreachable(m) && !Sheltered(bot, m);
         }
 
         // Higher score = more attractive victim. A PK prefers the easy
@@ -1793,9 +1834,11 @@ namespace Server.CustomBots
         // here. On a dry loot, the plain kit goes as well and the corpse is
         // left bare.
         //
-        // Hair and beards are part of how a corpse looks, not loot. Pack
-        // limits are the engine's (CheckHold), so a red that has filled up
-        // simply stops taking rather than swallowing a mountain of plate.
+        // Hair and beards are part of how a corpse looks, not loot. The
+        // engine's CheckHold only asks whether the PACK has room, which is
+        // more than the red can carry, so ask that too. An overloaded red
+        // cannot run on foot at all, and its horse gives out after about a
+        // minute. Valuables first, then whatever plain kit still fits.
         // -------------------------------------------------------------------
         private static void StripCorpse(PlayerBot bot, Corpse corpse)
         {
@@ -1812,16 +1855,18 @@ namespace Server.CustomBots
             // Copy first: pack.AddItem mutates corpse.Items underneath us.
             var onBody = new List<Item>(corpse.Items);
 
-            for (int i = 0; i < onBody.Count; i++)
+            int passes = dryLoot ? 2 : 1;
+            for (int i = 0; i < onBody.Count * passes; i++)
             {
-                var item = onBody[i];
+                var item = onBody[i % onBody.Count];
 
-                if (item.Layer is Layer.Hair or Layer.FacialHair || !item.Movable)
+                if (item.Layer is Layer.Hair or Layer.FacialHair || !item.Movable ||
+                    item.Parent != corpse)
                 {
                     continue;
                 }
 
-                bool take = dryLoot;
+                bool take = i >= onBody.Count; // second pass: the plain kit
                 switch (item)
                 {
                     case Gold:
@@ -1857,7 +1902,8 @@ namespace Server.CustomBots
                         break;
                 }
 
-                if (!take || pack.CheckHold(bot, item, false, true) != true)
+                if (!take || !bot.CanCarry(item) ||
+                    pack.CheckHold(bot, item, false, true) != true)
                 {
                     continue;
                 }
@@ -1876,6 +1922,13 @@ namespace Server.CustomBots
             if (gold == 0 && items == 0)
             {
                 return; // the body was already bare — nothing to crow about
+            }
+
+            // Worth carrying home. It goes in the bank as soon as the red
+            // can Recall, before somebody takes it off this one.
+            if (gold >= 100 || items >= 3 || prize != null)
+            {
+                bot.LootToBank = true;
             }
 
             bot.Animate(32, 5, 1, true, false, 0); // bend over the body

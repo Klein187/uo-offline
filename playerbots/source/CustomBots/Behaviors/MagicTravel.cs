@@ -430,6 +430,77 @@ namespace Server.CustomBots
             return TryCastRecall(bot, name, landing, 1, owner);
         }
 
+        internal static Point3D LandingNear(PlayerBot bot, BotDestination stop) =>
+            PickLanding(bot, stop.Name, stop.ArrivalPoint ?? stop.Location, stop.Type);
+
+        internal static bool CanGate(PlayerBot bot) =>
+            bot.Skills[SkillName.Magery].Base >= GateMinMagery && bot.Mana >= GateManaCost &&
+            HasReagents(bot, GateReagents);
+
+        // A gate for a red that has no way of its own to the island. A
+        // caster over there opens it from where it stands. One standing
+        // next to the rider opens it to the bank.
+        internal static void GateFor(PlayerBot caster, PlayerBot rider, PKBehavior owner, BotDestination stop)
+        {
+            SpendGate(caster);
+            SayMantra(caster, "Vas Rel Por");
+            Timer.DelayCall(CastBeat, () =>
+            {
+                if (caster.Deleted || !caster.Alive || rider.Deleted || !owner.CanFinishSupplyCast(rider))
+                {
+                    return;
+                }
+                var map = rider.Map;
+                var from = rider.Location;
+                var to = RedTerritory.Contains(caster.Location) ? caster.Location : LandingNear(rider, stop);
+                OpenGates(from, to, map);
+                Timer.DelayCall(StepThroughDelay, () =>
+                {
+                    if (!rider.Deleted && owner.CanFinishSupplyCast(rider) && rider.InRange(from, 2))
+                    {
+                        rider.MoveToWorld(to, map);
+                        rider.PlaySound(GateSound);
+                    }
+                });
+            });
+        }
+
+        // The spell's real cost: mana, black pearl, mandrake, sulfurous ash.
+        private static void SpendGate(PlayerBot bot)
+        {
+            bot.Mana = Math.Max(0, bot.Mana - GateManaCost);
+            foreach (var t in GateReagents)
+            {
+                bot.Backpack?.ConsumeTotal(t, 1);
+            }
+        }
+
+        // A REAL gate pair — anyone nearby can use them while they stand.
+        // Both dissolve after the linger window, and the BotTravelGate
+        // class self-cleans at world load so a restart mid-linger can't
+        // orphan permanent gates.
+        private static void OpenGates(Point3D here, Point3D there, Map map)
+        {
+            BotTravelGate near = null, far = null;
+            try
+            {
+                near = new BotTravelGate(there, map);
+                near.MoveToWorld(here, map);
+                far = new BotTravelGate(here, map);
+                far.MoveToWorld(there, map);
+
+                Effects.PlaySound(here, map, GateSound);
+                Effects.PlaySound(there, map, GateSound);
+            }
+            catch { }
+
+            Timer.DelayCall(GateLinger, () =>
+            {
+                near?.Delete();
+                far?.Delete();
+            });
+        }
+
         private static bool TryCastRecall(PlayerBot bot, string destName, Point3D landing, int attempt,
                                           PKBehavior supplyOwner = null)
         {
@@ -737,19 +808,8 @@ namespace Server.CustomBots
         // -------------------------------------------------------------------
         private static void BeginGateTrip(PlayerBot bot, string destName, Point3D landing)
         {
-            bot.Mana = Math.Max(0, bot.Mana - GateManaCost);
-
-            // The spell's real components leave the pack (black pearl,
-            // mandrake, sulfurous ash) — TryBeginTrip verified they're
-            // there before rolling the gate.
-            var pack = bot.Backpack;
-            if (pack != null)
-            {
-                foreach (var t in GateReagents)
-                {
-                    pack.ConsumeTotal(t, 1);
-                }
-            }
+            // TryBeginTrip verified the reagents are there.
+            SpendGate(bot);
 
             // Gate etiquette (IDEAS 6.2): a public gate is a public
             // service — announce it. The pair lingers ~30s and anyone
@@ -770,31 +830,7 @@ namespace Server.CustomBots
                 var map = bot.Map;
                 if (map == null || map == Map.Internal) return;
 
-                var origin = bot.Location;
-
-                // A REAL gate pair — anyone nearby can use them while they
-                // stand. Both dissolve after the linger window, and the
-                // BotTravelGate class self-cleans at world load so a
-                // restart mid-linger can't orphan permanent gates.
-                BotTravelGate here = null;
-                BotTravelGate there = null;
-                try
-                {
-                    here = new BotTravelGate(landing, map);
-                    here.MoveToWorld(origin, map);
-                    there = new BotTravelGate(origin, map);
-                    there.MoveToWorld(landing, map);
-
-                    Effects.PlaySound(origin, map, GateSound);
-                    Effects.PlaySound(landing, map, GateSound);
-                }
-                catch { }
-
-                Timer.DelayCall(GateLinger, () =>
-                {
-                    if (here != null && !here.Deleted) here.Delete();
-                    if (there != null && !there.Deleted) there.Delete();
-                });
+                OpenGates(bot.Location, landing, map);
 
                 // The step-through beat, then the move.
                 Timer.DelayCall(StepThroughDelay, () =>

@@ -43,7 +43,7 @@ namespace Server.CustomBots
             };
         }
 
-        private static double Rank(Item item) => item switch
+        internal static double Rank(Item item) => item switch
         {
             BaseWeapon w => w.MaxDamage + w.MinDamage + 4 * (int)w.DamageLevel + (int)w.AccuracyLevel +
                 (w.Quality == WeaponQuality.Exceptional ? 4 : 0),
@@ -130,12 +130,18 @@ namespace Server.CustomBots
                 }
                 return true;
             }
-            var armor = (BaseArmor)item;
-            if (armor is BaseShield && bot.FindItemOnLayer(Layer.TwoHanded) is BaseWeapon)
+            return (item is not BaseShield || bot.FindItemOnLayer(Layer.TwoHanded) is not BaseWeapon) && Fits(bot, item);
+        }
+
+        // Could this bot ever use it, whatever it has on now.
+        internal static bool Fits(PlayerBot bot, Item item)
+        {
+            if (item is not BaseArmor armor)
             {
-                return false;
+                return item is BaseWeapon w && Uses(bot, w);
             }
             return (armor.MaxHitPoints <= 0 || armor.HitPoints > 0) &&
+                (bot.Female ? armor.AllowFemaleWearer : armor.AllowMaleWearer) &&
                 bot.Str >= armor.StrRequirement && bot.Dex >= armor.DexRequirement && bot.Int >= armor.IntRequirement &&
                 (bot.Class != BotClass.Mage || armor is not BaseShield && armor.MeditationAllowance != ArmorMeditationAllowance.None);
         }
@@ -243,7 +249,10 @@ namespace Server.CustomBots
                 }
             }
             bot.ReplacementGear = null;
-            Console.WriteLine($"[bank] {bot.Name} equipped {worn} banked items after a corpse loss");
+            if (worn > 0)
+            {
+                Console.WriteLine($"[bank] {bot.Name} equipped {worn} banked items after a corpse loss");
+            }
         }
     }
 }

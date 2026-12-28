@@ -21,6 +21,7 @@
 using System;
 using System.Collections.Generic;
 using Server;
+using Server.Mobiles;
 using Server.Regions;
 
 namespace Server.CustomBots
@@ -304,6 +305,10 @@ namespace Server.CustomBots
         // one [toggleguards away from being flipped in game, and a flip
         // survives in the save. Assert it at boot so the pirate town cannot
         // quietly acquire a watch.
+        //
+        // The inn and the tavern are regions of their own inside the town,
+        // and regions.json forgot the flag on them. A red who walked in for
+        // a drink was refused at the counter and cut down by guards.
         public static void EnsureUnguarded()
         {
             var anchor = new Point3D(2706, 2163, 0);
@@ -316,16 +321,60 @@ namespace Server.CustomBots
                 return;
             }
 
-            if (region.GuardsDisabled)
+            int switchedOff = 0;
+            foreach (var part in Region.Regions)
             {
-                return;
+                if (part is GuardedRegion { GuardsDisabled: false } watched && watched.IsPartOf(region))
+                {
+                    watched.GuardsDisabled = true;
+                    switchedOff++;
+                }
             }
 
-            region.GuardsDisabled = true;
-            ClearCache();
-            Console.WriteLine(
-                $"[RedTerritory] guards were ENABLED in '{region.Name}' — switched off " +
-                $"(the pirate town has no watch).");
+            if (switchedOff > 0)
+            {
+                ClearCache();
+                Console.WriteLine(
+                    $"[RedTerritory] guards were ENABLED in {switchedOff} part(s) of '{region.Name}' — " +
+                    $"switched off (the pirate town has no watch).");
+            }
+        }
+
+        // ---- The shopkeepers --------------------------------------------
+        //
+        // Everybody who keeps a shop in the pirate town is an outlaw too.
+        // The engine's vendors are all innocents, except for the evil
+        // healers, so the town was a mix of blue and red names. Murder
+        // counts are what the engine colours a name by, and they are saved
+        // with the vendor.
+        //
+        // Swept rather than done once: a vendor that dies is replaced by its
+        // spawner, and more of them can be placed at any time.
+        private const int OutlawKills = 5;
+        private static readonly TimeSpan ShopkeeperSweep = TimeSpan.FromSeconds(5);
+
+        public static void Initialize()
+        {
+            Timer.DelayCall(TimeSpan.Zero, ShopkeeperSweep, OutlawShopkeepers);
+        }
+
+        public static void OutlawShopkeepers()
+        {
+            var island = new Rectangle2D(MinX, MinY, MaxX - MinX + 1, MaxY - MinY + 1);
+            int turned = 0;
+            foreach (var vendor in Map.Felucca.GetMobilesInBounds<BaseVendor>(island))
+            {
+                // To the engine a wandering healer is a vendor too. It has no shop.
+                if (!vendor.Deleted && !vendor.Murderer && vendor is not WanderingHealer)
+                {
+                    vendor.Kills = OutlawKills;
+                    turned++;
+                }
+            }
+            if (turned > 0)
+            {
+                Console.WriteLine($"[RedTerritory] {turned} shopkeeper(s) in Buccaneer's Den turned red.");
+            }
         }
 
         // THE question any trip should ask before setting out: can this bot

@@ -228,7 +228,13 @@ namespace Server.CustomBots
             // red and a mid-crawl death can resume the dive.
             bot.ReplacementGear = null;
             bot.LastStowedWeapon = null;
-            bot.PreDeathBehaviorName = bot.Behavior?.SerializableName ?? "Traveler";
+            // Killed again on the way back to its body, it is still what it
+            // was before the first death.
+            if (!(bot.CorpseRunPending && bot.PreDeathBehaviorName == "PK"))
+            {
+                bot.PreDeathBehaviorName = bot.Behavior?.SerializableName ?? "Traveler";
+            }
+            bot.LootToBank = false; // it is on the corpse now
             bot.CorpseRunPending = false;
 
             // Death-spiral counter (decays after a quiet hour).
@@ -667,7 +673,21 @@ namespace Server.CustomBots
             }
 
             bot.EquipFactionShield(); // allegiance survives a death
-            if (missingGear)
+
+            // Killers take the weapon and the reagents and leave the shirt.
+            // Getting the shirt back counted as a success, so the bot went
+            // back to work with nothing to fight with, while one that found
+            // the body empty got a whole new kit. Reds need their reagents
+            // here too: without any they cannot recall to the one town that
+            // will sell them more.
+            bool red = RedTerritory.IsRed(bot);
+            bool stripped = !CombatAid.Armed(bot) && (red || missingGear && BotGear.Combatant(bot)) ||
+                            red && BotSupplies.FirstFightNeed(bot) != SupplyNeed.None;
+            if (LivesOutOfItsBank(bot))
+            {
+                bot.NeedsKit = stripped || missingGear;
+            }
+            else if (!(stripped && Refit(bot)) && missingGear)
             {
                 BotGear.Request(bot, new HashSet<Item>());
             }
@@ -698,10 +718,43 @@ namespace Server.CustomBots
                 bot.Say(line);
             }
 
+            if (LivesOutOfItsBank(bot))
+            {
+                bot.NeedsKit = true; // and it goes there in its robe
+                return;
+            }
             if (bot.FindItemOnLayer(Layer.OuterTorso) is DeathRobe robe)
             {
                 robe.Delete();
             }
+            NewOutfit(bot);
+        }
+
+        // A player killer gets nothing for free. It goes to Buccaneer's Den
+        // for what it lost, out of its bank box or the shops (RedStash).
+        private static bool LivesOutOfItsBank(PlayerBot bot) =>
+            bot.PreDeathBehaviorName == "PK" && RedTerritory.IsRed(bot);
+
+        // Replace what the bot can no longer fight without: the whole outfit
+        // if it has no weapon, otherwise only the supplies it is short of.
+        // Returns true for a new outfit.
+        internal static bool Refit(PlayerBot bot)
+        {
+            bool bare = CombatAid.Weapon(bot) == null;
+            Console.WriteLine($"[death] {bot.Name} was picked clean — new {(bare ? "outfit" : "supplies")}");
+            if (bare)
+            {
+                NewOutfit(bot);
+            }
+            else
+            {
+                EquipmentTable.AddCombatSupplies(bot, bot.Class, bot.SkillTier);
+            }
+            return bare;
+        }
+
+        private static void NewOutfit(PlayerBot bot)
+        {
             // Keep the usual travel kit until the bot reaches its own bank.
             // Only freshly generated weapons and armor can be superseded.
             var prior = new HashSet<Item>(bot.Items);
@@ -709,6 +762,27 @@ namespace Server.CustomBots
             if (bot.Class == BotClass.Mage)
             {
                 EquipmentTable.EquipTankMageWeapon(bot, bot.SkillTier);
+            }
+            // The roll dresses a bare body and never looks at what is worn.
+            // Whatever the bot still had stays on, except that a book or a
+            // shield makes way for the new weapon.
+            foreach (var item in new List<Item>(bot.Items))
+            {
+                if (prior.Contains(item))
+                {
+                    continue;
+                }
+                foreach (var old in prior)
+                {
+                    if (old.Parent == bot && old.Layer == item.Layer)
+                    {
+                        if (item is not BaseWeapon || !bot.PlaceInBackpack(old))
+                        {
+                            item.Delete();
+                        }
+                        break;
+                    }
+                }
             }
             bot.EquipFactionShield();
             var temporary = new HashSet<Item>();
