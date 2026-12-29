@@ -21,6 +21,10 @@
 # because the listener is read at start. The launcher asks the server to
 # save and stop (shutdown_request.txt, handled by the PlayerBots build),
 # waits for it, and starts it again. Nothing is lost.
+#
+# Playing by yourself, the server stops the same way when you close the game.
+# A hidden second copy of this script (-Watch) waits for that. A server
+# started for hosting stays up, so friends are not thrown out.
 # =========================================================================
 param(
   [ValidateSet("", "solo", "host", "join")][string]$Mode = "",
@@ -29,7 +33,10 @@ param(
   # Tests and scripts: no message boxes (questions answer yes), and never
   # start the server.
   [switch]$Quiet,
-  [switch]$NoServer
+  [switch]$NoServer,
+  # Used by the launcher itself: wait for the game to close, then stop the
+  # server. Asks nothing and shows nothing.
+  [switch]$Watch
 )
 $ErrorActionPreference = "Continue"
 
@@ -64,7 +71,7 @@ function Ask([string]$text, [string]$title = "UO Offline") {
 # ---------------------------------------------------------------------------
 $verdict = "continue"
 $updater = Join-Path $root "update-check.ps1"
-if (Test-Path $updater) {
+if (-not $Watch -and (Test-Path $updater)) {
   try { $verdict = (& $updater | Select-Object -Last 1) } catch { $verdict = "continue" }
 }
 if ($verdict -eq "updating") { return }
@@ -220,6 +227,42 @@ function StopServer {
   return $false
 }
 
+# One launcher at a time decides whether the server runs. Without this,
+# closing the game and clicking UO Offline again straight away found the old
+# server still answering while it was shutting down, and the game connected
+# to a server that was gone a second later.
+$lockName = "Local\UO-Offline-" + ($root.ToLowerInvariant() -replace '[^a-z0-9]', '_')
+$lock = New-Object System.Threading.Mutex($false, $lockName)
+
+function TakeLock([int]$timeoutMs = -1) {
+  try { return $lock.WaitOne($timeoutMs) }
+  catch [System.Threading.AbandonedMutexException] { return $true }  # its owner was closed; it is ours now
+}
+
+# Any copy of this install's game still open, however it was started.
+function GameOpen {
+  $name = [IO.Path]::GetFileNameWithoutExtension($cuo)
+  foreach ($g in @(Get-Process -Name $name -ErrorAction SilentlyContinue)) {
+    # No path means Windows will not tell us (the game runs as admin). Count
+    # it, so the server is never stopped under somebody playing.
+    if (-not $g.Path -or $g.Path -eq $cuo) { return $true }
+  }
+  return $false
+}
+
+function StopServerWhenGameCloses {
+  while ($true) {
+    while (GameOpen) { Start-Sleep -Seconds 2 }
+    [void](TakeLock)
+    try {
+      if (GameOpen) { continue }                  # started again while we waited
+      if ((RunningMode) -ne "solo") { return }    # hosting: friends may be playing
+      if (PortOpen) { [void](StopServer) }
+      return
+    } finally { $lock.ReleaseMutex() }
+  }
+}
+
 # ---------------------------------------------------------------------------
 # The question.
 # ---------------------------------------------------------------------------
@@ -363,10 +406,17 @@ function StartServer([string]$forMode) {
   return $false
 }
 
-function LaunchClient {
+# -OwnServer: the game connects to the server on this PC, so that server
+# stops with it unless it is hosting.
+function LaunchClient([switch]$OwnServer) {
   if ($NoLaunch) { return }
-  if ($cuo -and (Test-Path $cuo)) { Start-Process -FilePath $cuo -WorkingDirectory (Split-Path -Parent $cuo) }
-  else { Box "ClassicUO.exe was not found. Re-run the installer." }
+  if (-not $cuo -or -not (Test-Path $cuo)) { Box "ClassicUO.exe was not found. Re-run the installer."; return }
+
+  Start-Process -FilePath $cuo -WorkingDirectory (Split-Path -Parent $cuo)
+  if ($OwnServer) {
+    Start-Process -FilePath "powershell.exe" -WindowStyle Hidden -ArgumentList @(
+      "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"", "-Watch")
+  }
 }
 
 # What the running server was started as. Unknown means somebody started it
@@ -379,6 +429,8 @@ function RunningMode {
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+if ($Watch) { StopServerWhenGameCloses; return }
+
 $play = ReadPlay
 
 $choice = $Mode
@@ -389,70 +441,79 @@ if (-not $choice) {
 if (-not $choice) { return }
 $play.mode = $choice
 
-switch ($choice) {
+# A server still shutting down from the last game is given time to finish, so
+# this start sees it gone and brings up a fresh one.
+$locked = $false
+if ($choice -ne "join") { $locked = TakeLock 90000 }
 
-  "join" {
-    if ($Mode) {
-      if (-not $play.address) { Box "No friend's address saved yet. Start UO Offline and pick Join a friend."; return }
-      $j = @{ address = $play.address; user = $play.user; pass = $null }
-    } else {
-      $j = AskJoin $play
-      if (-not $j) { return }
-    }
-    $play.address = $j.address; $play.user = $j.user
-    WritePlay $play
-    SetClient $j.address $j.user $j.pass
+try {
+  switch ($choice) {
 
-    if (-not (PortOpen $j.address $play.port 4000)) {
-      Box ("Could not reach your friend's game at $($j.address):$($play.port)." + [Environment]::NewLine + [Environment]::NewLine +
-        "Check that:" + [Environment]::NewLine +
-        "  - their UO Offline is running (the server starts when they click Play)" + [Environment]::NewLine +
-        "  - they picked 'Host for friends' (friends.bat on their PC shows the address)" + [Environment]::NewLine +
-        "  - the address is right, and if you use Tailscale, that it is on") "UO Offline - friend not reachable"
-      return
-    }
-    LaunchClient
-  }
-
-  "host" {
-    WritePlay $play
-    $ruleOk = EnsureFirewallRule
-    SetListener "0.0.0.0:$port"
-    SetClient "127.0.0.1" $play.owner_user $play.owner_pass
-
-    if (PortOpen) {
-      if ((RunningMode) -ne "host") {
-        if (Ask ("The server is already running for solo play, and hosting needs it restarted." + [Environment]::NewLine + [Environment]::NewLine +
-                 "Restart it now? The world is saved first; it takes about half a minute." + [Environment]::NewLine + [Environment]::NewLine +
-                 "No keeps playing by yourself this time.")) {
-          if (-not (StopServer)) {
-            Box ("The server did not stop on request. Close its window (or reboot), then click UO Offline again." + [Environment]::NewLine + [Environment]::NewLine +
-              "This can happen on an older install; re-running the installer updates it.") "UO Offline"
-            return
-          }
-          if (-not (StartServer "host")) { return }
-        }
+    "join" {
+      if ($Mode) {
+        if (-not $play.address) { Box "No friend's address saved yet. Start UO Offline and pick Join a friend."; return }
+        $j = @{ address = $play.address; user = $play.user; pass = $null }
+      } else {
+        $j = AskJoin $play
+        if (-not $j) { return }
       }
-    } else {
-      if (-not (StartServer "host")) { return }
+      $play.address = $j.address; $play.user = $j.user
+      WritePlay $play
+      SetClient $j.address $j.user $j.pass
+
+      if (-not (PortOpen $j.address $play.port 4000)) {
+        Box ("Could not reach your friend's game at $($j.address):$($play.port)." + [Environment]::NewLine + [Environment]::NewLine +
+          "Check that:" + [Environment]::NewLine +
+          "  - their UO Offline is running (the server starts when they click Play)" + [Environment]::NewLine +
+          "  - they picked 'Host for friends' (friends.bat on their PC shows the address)" + [Environment]::NewLine +
+          "  - the address is right, and if you use Tailscale, that it is on") "UO Offline - friend not reachable"
+        return
+      }
+      LaunchClient
     }
 
-    $msg = AddressText
-    if (-not $ruleOk) {
-      $msg = "The Windows firewall rule was not added, so friends may not get through. friends.bat firewall tries again." + [Environment]::NewLine + [Environment]::NewLine + $msg
-    }
-    if (-not $NoLaunch) { Box $msg "UO Offline - hosting" }
-    LaunchClient
-  }
+    "host" {
+      WritePlay $play
+      $ruleOk = EnsureFirewallRule
+      SetListener "0.0.0.0:$port"
+      SetClient "127.0.0.1" $play.owner_user $play.owner_pass
 
-  default {
-    $play.mode = "solo"
-    WritePlay $play
-    SetListener "127.0.0.1:$port"
-    SetClient "127.0.0.1" $play.owner_user $play.owner_pass
-    if (-not (PortOpen)) {
-      if (-not (StartServer "solo")) { return }
+      if (PortOpen) {
+        if ((RunningMode) -ne "host") {
+          if (Ask ("The server is already running for solo play, and hosting needs it restarted." + [Environment]::NewLine + [Environment]::NewLine +
+                   "Restart it now? The world is saved first; it takes about half a minute." + [Environment]::NewLine + [Environment]::NewLine +
+                   "No keeps playing by yourself this time.")) {
+            if (-not (StopServer)) {
+              Box ("The server did not stop on request. Close its window (or reboot), then click UO Offline again." + [Environment]::NewLine + [Environment]::NewLine +
+                "This can happen on an older install; re-running the installer updates it.") "UO Offline"
+              return
+            }
+            if (-not (StartServer "host")) { return }
+          }
+        }
+      } else {
+        if (-not (StartServer "host")) { return }
+      }
+
+      $msg = AddressText
+      if (-not $ruleOk) {
+        $msg = "The Windows firewall rule was not added, so friends may not get through. friends.bat firewall tries again." + [Environment]::NewLine + [Environment]::NewLine + $msg
+      }
+      if (-not $NoLaunch) { Box $msg "UO Offline - hosting" }
+      LaunchClient -OwnServer
     }
-    LaunchClient
+
+    default {
+      $play.mode = "solo"
+      WritePlay $play
+      SetListener "127.0.0.1:$port"
+      SetClient "127.0.0.1" $play.owner_user $play.owner_pass
+      if (-not (PortOpen)) {
+        if (-not (StartServer "solo")) { return }
+      }
+      LaunchClient -OwnServer
+    }
   }
+} finally {
+  if ($locked) { $lock.ReleaseMutex() }
 }

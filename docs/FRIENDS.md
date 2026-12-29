@@ -10,9 +10,10 @@ Every time you click **UO Offline** it asks how you want to play:
 
 Tick "don't ask again" if you always want the same one. `friends.bat ask` in the install folder brings the question back, and `friends.bat default host` (or `solo`, `join`) sets one without asking. On Linux and the Steam Deck it is `./friends.sh`.
 
-Two things are always true:
+Three things are always true:
 
-- Friends can only play while your game is running. Clicking Play starts the server, and it stays up after you close the game (until you stop it or reboot).
+- Friends can only play while your server is running. It starts when you pick **Host for friends**. On Windows it stays up after you close the game, until you stop it or reboot. On Linux and Steam Deck it stops when you close the game.
+- When you play by yourself, closing the game saves the world and stops the server.
 - Everything runs on your own machines. There is no account with anyone and nothing to sign up for. The one optional extra is Tailscale, below.
 
 ## Hosting

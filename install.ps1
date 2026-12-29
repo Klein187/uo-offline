@@ -253,6 +253,66 @@ function Preflight {
 }
 
 # ---------------------------------------------------------------------------
+# Close the game server if it is running from this install.
+#
+# On Windows the server outlives the game: closing the client leaves it in a
+# minimized window. Update Now then ran into it halfway through - Windows
+# will not delete a dll that is loaded, so the install stopped at "Access to
+# the path ...\ModernUO.dll is denied", with the new bots copied in and the
+# old server still in place. So close it first, before anything is changed.
+#
+# The test is the file itself, not a process name or port 2593: a second
+# install, or someone else's dotnet, must be left alone.
+# ---------------------------------------------------------------------------
+function Test-ServerRunning {
+  $dll = [IO.Path]::Combine($DistDir, "ModernUO.dll")
+  if (-not (Test-Path -LiteralPath $dll)) { return $false }
+  try {
+    [IO.File]::Open($dll, "Open", "ReadWrite", "None").Close()
+    return $false
+  } catch [System.IO.IOException] {
+    return $true
+  } catch {
+    # Read-only and the like. Not a running server.
+    return $false
+  }
+}
+
+function StopRunningServer {
+  param([int]$TimeoutSec = 120)
+  if (-not (Test-ServerRunning)) { return }
+
+  Banner "Closing the game server"
+  Say "The server is still running from the last time you played."
+  Say "Saving your world and closing it. If the game is open, it will disconnect."
+
+  # The PlayerBots build watches this file, saves the world and stops. Same
+  # request start.ps1 makes to switch between solo and hosting.
+  $liveDir = [IO.Path]::Combine($DistDir, "Data", "Live")
+  New-Item -ItemType Directory -Force -Path $liveDir | Out-Null
+  $request = [IO.Path]::Combine($liveDir, "shutdown_request.txt")
+
+  for ($i = 0; $i -lt $TimeoutSec; $i++) {
+    # Ask again now and then: a server that is still loading takes whatever
+    # request it finds at start for an old one and ignores it.
+    if ($i % 20 -eq 0) {
+      try { Set-Content $request ([string][DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) } catch { }
+    }
+    Start-Sleep -Seconds 1
+    if (-not (Test-ServerRunning)) {
+      Start-Sleep -Seconds 1
+      Ok "World saved and server closed"
+      return
+    }
+  }
+
+  # Servers built before 2026-09-08 do not know the request. Do not kill it:
+  # that would throw away whatever was played since the last save.
+  Die ("The game server is still running and did not close when asked. Nothing has been changed yet. " +
+       "If you were just playing, type [save in the game first. Then restart your PC and run the update again before you play.")
+}
+
+# ---------------------------------------------------------------------------
 # git.
 #
 # The installer needs git to clone ModernUO, and it used to just stop if you
@@ -1459,6 +1519,7 @@ $InstallRoot\POPULATE-WORLD.txt (same as the Linux version).
 # ---------------------------------------------------------------------------
 $script:InstallSteps = @(
   @{ Name = "Check requirements";           Run = { Preflight } },
+  @{ Name = "Close the running server";     Run = { StopRunningServer } },
   @{ Name = "Install git (no admin)";      Run = { BootstrapGit } },
   @{ Name = "Install .NET (no admin)";      Run = { BootstrapDotnet } },
   @{ Name = "Download the ModernUO server"; Run = { FetchModernUO } },

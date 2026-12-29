@@ -17,6 +17,8 @@ Built on [ModernUO](https://github.com/modernuo/ModernUO) and [ClassicUO](https:
 
 Newest first.
 
+- **Updating works with the server still running.** On Windows the update stopped at "Access to the path ModernUO.dll is denied" if the server was still up from your last game. The installer now saves the world and closes the server before it changes anything.
+- **Closing the game stops the server.** On Windows, when you play by yourself, closing the game saves the world and shuts the server down instead of leaving it running in a minimized window. Clicking UO Offline again straight away waits for the old one to finish. If you host for friends, the server stays up after you close the game.
 - **Player bug reports, fixed.** The entries from here down to the Buccaneer's Den shopkeepers came from reports on Discord. Thank you to everyone who sent one in.
 - **Reds leave you alone in your house.** A red going past a player's house would run up to the wall, attack and spam threats at whoever was inside. Reds now ignore a player they can't get at behind house walls.
 - **No more freezing in a chase.** A red or blue on the run could stop dead after a minute or two and let you kill it. Bots now keep running for as long as something is after them, heal on the way, and find a way around trees and water. One that gets caught turns and fights for a while before it runs again.

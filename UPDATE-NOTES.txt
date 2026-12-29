@@ -7,6 +7,8 @@ Report bugs, suggest features, share your adventures and follow ongoing developm
 
 This update is all about the bug reports you sent in. I want to give a special thanks to the guys in the discord for their reports and suggestions. Join the discord to contribute!
 
+- Updating no longer fails when the game server is still running.
+- On Windows, closing the game when you play by yourself now saves your world and stops the server.
 - Reds no longer attack or taunt you through the walls of a house.
 - Reds and blues no longer freeze in the middle of a chase. They keep running, and may turn and fight if you catch them.
 - Bots no longer move faster than you can. They run at normal player speed when fleeing and fighting.
