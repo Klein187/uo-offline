@@ -258,6 +258,12 @@ try {
         "-InstallPath", "`"$InstallRoot`""
     ) -WorkingDirectory $installer.DirectoryName | Out-Null
 
+    # Stay open until the installer's window is up. Windows Terminal puts it
+    # in the same Terminal as this launcher, and if the launcher finishes at
+    # the wrong moment Terminal closes and takes the installer with it: the
+    # player clicked Update Now and nothing happened.
+    Start-Sleep -Seconds 5
+
     Emit "updating"
     return
 }

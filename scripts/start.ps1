@@ -532,17 +532,61 @@ function StartServer([string]$forMode) {
   return $false
 }
 
+# Start the game without a console window of its own. ClassicUO is a console
+# program, so Windows Terminal used to take its console into the same Terminal
+# as this launcher. The launcher finishes a moment later, Terminal closed with
+# it, and that killed the game before the login screen could be used. It only
+# showed when the server was already up, because then the launcher is done in
+# a second or two.
+function StartGame {
+  $dir = Split-Path -Parent $cuo
+  try {
+    $si = New-Object System.Diagnostics.ProcessStartInfo $cuo
+    $si.WorkingDirectory = $dir
+    $si.UseShellExecute = $false
+    $si.CreateNoWindow = $true
+    return [System.Diagnostics.Process]::Start($si)
+  } catch {
+    # Set to run as administrator, for one: only Windows itself can start that.
+    return (Start-Process -FilePath $cuo -WorkingDirectory $dir -PassThru)
+  }
+}
+
+# Bring the game window to the front once it is there. Without this it can open
+# behind whatever was up before. Windows only allows it while the player has
+# not clicked on something else, which is just right. Best effort.
+function ShowGame($game) {
+  try {
+    Add-Type -Namespace UOOffline -Name Win -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+'@
+    for ($i = 0; $i -lt 80 -and -not $game.HasExited; $i++) {
+      $h = [IntPtr]::Zero
+      while (($h = [UOOffline.Win]::FindWindowEx([IntPtr]::Zero, $h, "SDL_app", [NullString]::Value)) -ne [IntPtr]::Zero) {
+        $owner = [uint32]0
+        [void][UOOffline.Win]::GetWindowThreadProcessId($h, [ref]$owner)
+        if ($owner -eq $game.Id -and [UOOffline.Win]::IsWindowVisible($h)) { [void][UOOffline.Win]::SetForegroundWindow($h); return }
+      }
+      Start-Sleep -Milliseconds 250
+    }
+  } catch { }
+}
+
 # -OwnServer: the game connects to the server on this PC, so closing it asks
 # whether that server should stop too.
 function LaunchClient([switch]$OwnServer) {
   if ($NoLaunch) { return }
   if (-not $cuo -or -not (Test-Path $cuo)) { Box "ClassicUO.exe was not found. Re-run the installer."; return }
 
-  Start-Process -FilePath $cuo -WorkingDirectory (Split-Path -Parent $cuo)
+  $game = StartGame
   if ($OwnServer) {
     Start-Process -FilePath "powershell.exe" -WindowStyle Hidden -ArgumentList @(
       "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$PSCommandPath`"", "-Watch")
   }
+  ShowGame $game
 }
 
 # What the running server was started as. Unknown means somebody started it

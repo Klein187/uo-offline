@@ -17,6 +17,7 @@ Built on [ModernUO](https://github.com/modernuo/ModernUO) and [ClassicUO](https:
 
 Newest first.
 
+- **The game no longer closes by itself at the start.** On Windows, clicking UO Offline while the server was still running could open the game and close it again before you could log in. Windows Terminal was closing it along with the launcher. The game now starts on its own, comes to the front, and no longer leaves a black console window open behind it. Update Now could fail to start for the same reason, and that is fixed too.
 - **Updating works with the server still running.** On Windows the update stopped at "Access to the path ModernUO.dll is denied" if the server was still up from your last game. The installer now saves the world and closes the server before it changes anything.
 - **Close the game, choose what happens to the world.** On Windows, closing the game now asks whether to shut the server down too. **Shut down** saves the world as it is right now, and it picks up from there the next time you play. **Keep it running** leaves the world going without you. You are asked when you host for friends as well, and shutting down then disconnects them. Before this the server always kept running in a minimized window.
 - **Player bug reports, fixed.** The entries from here down to the Buccaneer's Den shopkeepers came from reports on Discord. Thank you to everyone who sent one in.

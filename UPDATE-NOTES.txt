@@ -7,6 +7,7 @@ Report bugs, suggest features, share your adventures and follow ongoing developm
 
 This update is all about the bug reports you sent in. I want to give a special thanks to the guys in the discord for their reports and suggestions. Join the discord to contribute!
 
+- The game no longer closes by itself when you start it while the server is still running.
 - Updating no longer fails when the game server is still running.
 - On Windows, closing the game now asks if you want to shut down the server too. Shutting down saves your world as it is. Keeping it running lets the world carry on without you.
 - Reds no longer attack or taunt you through the walls of a house.
