@@ -22,9 +22,9 @@
 # save and stop (shutdown_request.txt, handled by the PlayerBots build),
 # waits for it, and starts it again. Nothing is lost.
 #
-# Playing by yourself, the server stops the same way when you close the game.
-# A hidden second copy of this script (-Watch) waits for that. A server
-# started for hosting stays up, so friends are not thrown out.
+# When you close the game, a window asks whether to shut the server down too
+# (it saves and stops the same way) or keep the world running without you. A
+# hidden second copy of this script (-Watch) waits for that moment.
 # =========================================================================
 param(
   [ValidateSet("", "solo", "host", "join")][string]$Mode = "",
@@ -34,8 +34,8 @@ param(
   # start the server.
   [switch]$Quiet,
   [switch]$NoServer,
-  # Used by the launcher itself: wait for the game to close, then stop the
-  # server. Asks nothing and shows nothing.
+  # Used by the launcher itself: wait for the game to close, then ask
+  # whether the server should stop too.
   [switch]$Watch
 )
 $ErrorActionPreference = "Continue"
@@ -214,6 +214,19 @@ function EnsureFirewallRule {
   return $false
 }
 
+# Is anything listening on the server's port? Asks Windows instead of
+# connecting, so it can be checked over and over without filling the server's
+# log with visitors.
+function ServerListening {
+  $all = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+  return @($all | Where-Object { $_.Port -eq $port }).Count -gt 0
+}
+
+# Wait without freezing a window that is on screen.
+function Nap([int]$ms) {
+  for ($t = 0; $t -lt $ms; $t += 100) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
+}
+
 # Ask the running server to save and stop, then wait for the port to close.
 function StopServer {
   try {
@@ -221,8 +234,8 @@ function StopServer {
     Set-Content (Join-Path $liveDir "shutdown_request.txt") ([string][DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
   } catch { return $false }
   for ($i = 0; $i -lt 60; $i++) {
-    Start-Sleep -Seconds 1
-    if (-not (PortOpen)) { Start-Sleep -Seconds 2; return $true }
+    Nap 1000
+    if (-not (PortOpen)) { Nap 2000; return $true }
   }
   return $false
 }
@@ -234,8 +247,11 @@ function StopServer {
 $lockName = "Local\UO-Offline-" + ($root.ToLowerInvariant() -replace '[^a-z0-9]', '_')
 $lock = New-Object System.Threading.Mutex($false, $lockName)
 
-function TakeLock([int]$timeoutMs = -1) {
-  try { return $lock.WaitOne($timeoutMs) }
+# One hidden copy at a time watches the game, so closing it asks only once.
+$watchLock = New-Object System.Threading.Mutex($false, "$lockName-watch")
+
+function TakeLock([int]$timeoutMs = -1, $which = $lock) {
+  try { return $which.WaitOne($timeoutMs) }
   catch [System.Threading.AbandonedMutexException] { return $true }  # its owner was closed; it is ours now
 }
 
@@ -250,16 +266,126 @@ function GameOpen {
   return $false
 }
 
-function StopServerWhenGameCloses {
-  while ($true) {
-    while (GameOpen) { Start-Sleep -Seconds 2 }
-    [void](TakeLock)
-    try {
-      if (GameOpen) { continue }                  # started again while we waited
-      if ((RunningMode) -ne "solo") { return }    # hosting: friends may be playing
-      if (PortOpen) { [void](StopServer) }
-      return
-    } finally { $lock.ReleaseMutex() }
+# A plain fixed window in the launcher's style.
+function NewWindow([int]$width, [int]$height) {
+  $f = New-Object System.Windows.Forms.Form
+  $f.Text = "UO Offline"
+  $f.ClientSize = New-Object System.Drawing.Size($width, $height)
+  $f.StartPosition = "CenterScreen"
+  $f.FormBorderStyle = "FixedDialog"
+  $f.MaximizeBox = $false; $f.MinimizeBox = $false
+  $f.TopMost = $true
+  $ico = Join-Path $root "uoico.ico"
+  if (Test-Path $ico) { try { $f.Icon = New-Object System.Drawing.Icon($ico) } catch { } }
+  return $f
+}
+
+function AddLabel($form, [string]$text, [int]$x, [int]$y, [int]$w, [int]$h, [float]$size = 9, [string]$style = "Regular") {
+  $l = New-Object System.Windows.Forms.Label
+  $l.Text = $text
+  $l.Font = New-Object System.Drawing.Font("Segoe UI", $size, [System.Drawing.FontStyle]$style)
+  $l.Location = New-Object System.Drawing.Point($x, $y); $l.Size = New-Object System.Drawing.Size($w, $h)
+  $form.Controls.Add($l)
+}
+
+# The game has closed: shut the server down too, or leave the world running?
+# Returns "stop", "keep", or "moot" when the question answered itself: the
+# game was opened again, or the server is already gone. Closing the window
+# without choosing changes nothing, so it counts as "keep".
+function AskStopServer {
+  $hosting = (RunningMode) -eq "host"
+  $stopHint = "Saves the world as it is right now. It picks up from there the next time you play."
+  $keepHint = "The world goes on without you. The bots keep hunting, trading and fighting."
+  if ($hosting) {
+    $stopHint = "Saves the world as it is right now. Friends who are playing are disconnected."
+    $keepHint = "The world goes on without you, and friends can keep playing."
+  }
+
+  $form = NewWindow 470 240
+  AddLabel $form "Shut down the server too?" 20 16 430 28 12 "Bold"
+  AddLabel $form "The game is closed, but your world is still running." 20 46 430 22
+
+  $script:stopChoice = "keep"
+  $y = 78
+  foreach ($opt in @(
+      @{ pick = "stop"; text = "Shut down"; hint = $stopHint },
+      @{ pick = "keep"; text = "Keep it running"; hint = $keepHint })) {
+    $b = New-Object System.Windows.Forms.Button
+    $b.Text = $opt.text
+    $b.Font = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold)
+    $b.Location = New-Object System.Drawing.Point(20, $y); $b.Size = New-Object System.Drawing.Size(150, 42)
+    $b.Tag = $opt.pick
+    $b.Add_Click({ param($s, $e) $script:stopChoice = [string]$s.Tag; $form.Close() })
+    $form.Controls.Add($b)
+    # What a stray Enter picks. Never the one that throws friends out.
+    if ($opt.pick -eq $(if ($hosting) { "keep" } else { "stop" })) { $form.ActiveControl = $b }
+    AddLabel $form $opt.hint 182 ($y + 3) 275 38
+    $y += 54
+  }
+  AddLabel $form "If you keep it running, shut it down before you turn off your PC, or the last few minutes may be lost. To do that, open the game and close it again." 20 ($y + 4) 430 36
+
+  $timer = New-Object System.Windows.Forms.Timer
+  $timer.Interval = 1000
+  $timer.Add_Tick({ if ((GameOpen) -or -not (ServerListening)) { $script:stopChoice = "moot"; $form.Close() } })
+  $timer.Start()
+  [void]$form.ShowDialog()
+  $timer.Dispose(); $form.Dispose()
+  return $script:stopChoice
+}
+
+function StopServerWithNotice {
+  $form = NewWindow 400 90
+  $form.ControlBox = $false
+  AddLabel $form "Saving your world and shutting down..." 20 18 360 26 11 "Bold"
+  AddLabel $form "This window closes when it is safe to turn off your PC." 20 48 360 22
+  $form.Show()
+  try { return (StopServer) } finally { $form.Close(); $form.Dispose() }
+}
+
+function WatchGame {
+  # Another copy may be watching already: a second game window, or the game
+  # opened again while the question was up. Stand by in case that one goes
+  # away, and leave the asking to it if the game closes first.
+  while (-not (TakeLock 0 $watchLock)) {
+    if (-not (GameOpen)) { return }
+    Start-Sleep -Seconds 2
+    $stoodBy = $true
+  }
+
+  # This copy was started hidden, and Windows hides the first window such a
+  # program opens, whatever it asks for. Spend that on an empty one, or the
+  # question would be up with nobody able to see it. (Leave ShowInTaskbar
+  # alone: turned off, this does not work.)
+  $blank = New-Object System.Windows.Forms.Form
+  $blank.Opacity = 0
+  $blank.Show(); $blank.Close()
+
+  $stopped = $true
+  try {
+    if ($stoodBy -and -not (GameOpen)) { return }
+    while ($true) {
+      while (GameOpen) { Start-Sleep -Seconds 2 }
+      if (-not (ServerListening)) { return }
+
+      # Asked without holding the lock, so UO Offline can be started again
+      # while the window is up.
+      $answer = AskStopServer
+      if ($answer -eq "keep") { return }
+      if ($answer -ne "stop") { continue }
+
+      [void](TakeLock)
+      try {
+        if (GameOpen) { continue }                  # started again while we waited
+        if (ServerListening) { $stopped = StopServerWithNotice }
+        return
+      } finally { $lock.ReleaseMutex() }
+    }
+  } finally {
+    $watchLock.ReleaseMutex()
+    if (-not $stopped) {
+      Box ("The server did not shut down when asked, so it may still be running." + [Environment]::NewLine + [Environment]::NewLine +
+        "Give it a minute. If its window is still on the taskbar after that, start UO Offline and close the game again to retry.")
+    }
   }
 }
 
@@ -406,8 +532,8 @@ function StartServer([string]$forMode) {
   return $false
 }
 
-# -OwnServer: the game connects to the server on this PC, so that server
-# stops with it unless it is hosting.
+# -OwnServer: the game connects to the server on this PC, so closing it asks
+# whether that server should stop too.
 function LaunchClient([switch]$OwnServer) {
   if ($NoLaunch) { return }
   if (-not $cuo -or -not (Test-Path $cuo)) { Box "ClassicUO.exe was not found. Re-run the installer."; return }
@@ -429,7 +555,7 @@ function RunningMode {
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
-if ($Watch) { StopServerWhenGameCloses; return }
+if ($Watch) { WatchGame; return }
 
 $play = ReadPlay
 

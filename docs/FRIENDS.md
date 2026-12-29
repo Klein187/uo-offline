@@ -12,8 +12,8 @@ Tick "don't ask again" if you always want the same one. `friends.bat ask` in the
 
 Three things are always true:
 
-- Friends can only play while your server is running. It starts when you pick **Host for friends**. On Windows it stays up after you close the game, until you stop it or reboot. On Linux and Steam Deck it stops when you close the game.
-- When you play by yourself, closing the game saves the world and stops the server.
+- Friends can only play while your server is running. It starts when you pick **Host for friends**. On Linux and Steam Deck it stops when you close the game.
+- On Windows, closing the game asks whether to shut the server down too, by yourself or hosting. **Shut down** saves the world and disconnects anyone still playing. **Keep it running** leaves the world going without you. To shut it down later, open the game and close it again. Do that before you turn off your PC, or the last few minutes may be lost.
 - Everything runs on your own machines. There is no account with anyone and nothing to sign up for. The one optional extra is Tailscale, below.
 
 ## Hosting
